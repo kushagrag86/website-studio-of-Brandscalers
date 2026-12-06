@@ -26,7 +26,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['tests/**/*.test.ts', 'src/**/*.test.ts'],
+    include:
+      process.env.RUN_LOCAL_SUPABASE_TESTS === 'true'
+        ? ['tests/integration/supabase.local.spec.ts']
+        : ['tests/**/*.test.ts', 'src/**/*.test.ts'],
   },
   resolve: {
     alias: {

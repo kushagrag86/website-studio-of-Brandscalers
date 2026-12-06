@@ -13,7 +13,7 @@
 - **Existing Supabase Configuration & Migrations:** None (`supabase/` directory, `supabase/config.toml`, and `supabase/migrations/` did not exist).
 - **Existing Dependencies Added:** Installed `@supabase/ssr@^0.12.7` and `@supabase/supabase-js@^2.120.0` (`npm install @supabase/ssr @supabase/supabase-js`) without altering `next`, `react`, `react-dom`, or `zod`.
 - **Phase 1 Prerequisites Verified:** [`src/lib/env.ts`](file:///e:/website-builder-2.0/src/lib/env.ts), [`src/lib/http.ts`](file:///e:/website-builder-2.0/src/lib/http.ts), and [`src/lib/url-safety.ts`](file:///e:/website-builder-2.0/src/lib/url-safety.ts) remain intact and enforced across API routes and schemas.
-- **Local Supabase / Docker Availability:** `supabase` CLI (`2.117.0`) and `docker` (`29.8.0`) binaries are installed, **but the Docker Desktop daemon is stopped** (`open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified`), preventing local Postgres container startup (`supabase start`) in this session.
+- **Local Supabase / Docker Status:** Local Supabase (`supabase` CLI `2.117.0` + Docker `29.8.0`) was subsequently started via `npx supabase start`, applying all 4 migrations (`0001`..`0004`) cleanly against `postgresql://postgres:postgres@127.0.0.1:54322/postgres` and exposing local API/Auth on `http://127.0.0.1:54321`.
 
 ---
 
@@ -73,8 +73,12 @@
    - RPC: `public.consume_rate_limit(...)` (`SECURITY DEFINER`, fixed `search_path`, `FOR UPDATE` row lock, `service_role` only).
 
 ### Live Postgres RLS Test Status
-- Static SQL & privilege verification passed in [`tests/rls-sql-audit.test.ts`](file:///e:/website-builder-2.0/tests/rls-sql-audit.test.ts) (4 tests), and multi-tenant isolation was verified end-to-end against `LocalMemoryWorkspaceStore` and API routes.
-- **Limitation:** Live PostgreSQL container execution (`supabase start` + live multi-user SQL/RLS test run) could not execute because Docker Desktop is not running on this host.
+- **Static SQL & privilege verification:** Passed in [`tests/rls-sql-audit.test.ts`](file:///e:/website-builder-2.0/tests/rls-sql-audit.test.ts) (4 tests).
+- **Live Local Supabase PostgreSQL Verification:** Passed in [`tests/integration/supabase.local.spec.ts`](file:///e:/website-builder-2.0/tests/integration/supabase.local.spec.ts) (4/4 tests, `LIVE_SUPABASE_EXIT=0`) executed against live local Supabase (`http://127.0.0.1:54321`, migrations `0001`..`0004` applied):
+  - Verified `on_auth_user_created_provision_credits` trigger automatically grants `1,000` `initial_grant` credits upon real Auth user creation and ignores duplicate/concurrent `provision_initial_credits` calls.
+  - Verified `anon` queries against `projects`, `credit_accounts`, and `rate_limit_buckets` fail, and `authenticated` clients are blocked from executing `provision_initial_credits`, `reserve_credits`, `consume_rate_limit`, or mutating `credit_accounts`/`credit_transactions`.
+  - Verified two-user isolation (`User A` vs `User B`) across `projects`, `website_revisions`, `create_website_revision` RPC, `credit_accounts`, `40001` optimistic revision conflicts, immutable `website_revisions` update rejection (even for `service_role`), `projects` owner-transfer & `published_revision_id` tamper blocks, and cascade project deletion with deferrable FKs.
+  - Verified live PostgreSQL row-locked concurrency on `reserve_credits` (6 parallel 250-credit reservations on 1,000 balance -> strictly 4 succeed, 2 fail, balance `0`), `commit_credit_reservation`, `refund_credit_reservation` (double-refund and committed-tx refund rejected), and `consume_rate_limit` (10 parallel calls with limit 5 -> strictly 5 allowed, 5 denied).
 
 ---
 
@@ -155,7 +159,7 @@
 - `src/app/page.tsx` (modified)
 
 ### Tests & Documentation
-- `vitest.config.ts` (modified — prevents `.env` `NODE_ENV=development` from overriding Vitest `NODE_ENV=test`)
+- `vitest.config.ts` (modified — prevents `.env` `NODE_ENV=development` from overriding Vitest `NODE_ENV=test` and allows opt-in `RUN_LOCAL_SUPABASE_TESTS=true` execution)
 - `tests/env.test.ts` (modified)
 - `tests/http.test.ts` (modified)
 - `tests/smoke.js` (modified)
@@ -164,6 +168,7 @@
 - `tests/rate-limit.test.ts` (added)
 - `tests/api-protection.test.ts` (added)
 - `tests/rls-sql-audit.test.ts` (added)
+- `tests/integration/supabase.local.spec.ts` (added — opt-in live local Supabase RLS/RPC integration test)
 - `PHASE-2-IMPLEMENTATION-AND-VERIFICATION-REPORT.md` (added)
 
 ---
@@ -310,13 +315,43 @@ Status: 401
 SMOKE_EXIT=0
 ```
 
-### 3. Client Bundle Import & Git Hygiene Checks
+### 3. Live Local Supabase Migration & RLS Integration Run (`npx supabase start`, `RUN_LOCAL_SUPABASE_TESTS=true`)
+
+Migrations applied cleanly during `npx supabase start`:
+```text
+Applying migration 202612070001_projects_and_revisions.sql...
+Applying migration 202612070002_credits_and_transactions.sql...
+Applying migration 202612070003_rls_and_grants.sql...
+Applying migration 202612070004_rate_limits.sql...
+```
+
+Live integration output (`npx vitest run tests/integration/supabase.local.spec.ts` with `RUN_LOCAL_SUPABASE_TESTS=true`):
+```text
+ RUN  v3.2.7 E:/website-builder-2.0
+
+ ✓ tests/integration/supabase.local.spec.ts (4 tests) 2636ms
+   ✓ Phase 2 Live Local Supabase PostgreSQL: RLS, Triggers, Immutability, Credit Atomicity & Rate Limits > provisioned exactly 1,000 initial_grant credits on signup and ignores duplicate trigger/RPC calls  365ms
+   ✓ Phase 2 Live Local Supabase PostgreSQL: RLS, Triggers, Immutability, Credit Atomicity & Rate Limits > enforces strict two-user RLS isolation, immutable revisions, and ownership protection  310ms
+
+ Test Files  1 passed (1)
+      Tests  4 passed (4)
+   Start at  02:22:20
+   Duration  3.63s (transform 93ms, setup 0ms, collect 212ms, tests 2.64s, environment 0ms, prepare 226ms)
+
+LIVE_SUPABASE_EXIT=0
+```
+
+### 4. Post-Update Re-Verification (`npx tsc --noEmit` & `npm test`), Client Bundle & Git Hygiene Checks
+
+```text
+ ✓ 18 offline test files passed (102 tests), Duration 5.44s
+TSC_EXIT=0 NPM_TEST_EXIT=0
+```
 
 - Client bundle grep across `src/components`, `src/app/page.tsx`, `src/app/reset-password/page.tsx`, and `src/lib/supabase/client.ts` for `SUPABASE_SERVICE_ROLE_KEY|supabase/admin|lib/env|lib/auth|lib/rate-limit|lib/persistence|localStorage`: **0 matches**.
 - `git diff --check`: `DIFF_CHECK_EXIT=0`.
 - `git ls-files ".env*"`: `.env.example` only.
 - Live integration spec `tests/integration/gemini.live.spec.ts` remains opt-in (`RUN_LIVE_GEMINI_TESTS=true`) and was not run (zero paid API calls).
-- Live local Postgres RLS test execution: **not run** due to stopped Docker Desktop daemon on host.
 
 ---
 
@@ -333,7 +368,7 @@ Independent review confirmed:
 
 ## I. Deferred Work
 
-- Start Docker Desktop and execute live `supabase start` + local PostgreSQL migration and two-user RLS integration tests against real Supabase Auth/Postgres.
+- **Note on local development `.env`:** Local Supabase URL and demo anon/service-role keys are available from `npx supabase status` (`http://127.0.0.1:54321`) when running the Next.js UI locally against Supabase Auth & Postgres; `.env` remains intentionally unmodified and untracked in Git.
 - Phase 3: Connect atomic credit reservation/commit/refund to AI builds (`250`), AI edits (`2`), static fallback (`0`), internal-only AI usage/USD expenditure telemetry tables, and `pipeline.ts` full `SectionSchema` / `rawProps` fallback (`KA-09`).
 - Phases 4–8: Customer asset uploads (`customer-assets` bucket), domain-specific components, enquiry form persistence/Resend delivery, website publishing (`/sites/[slug]`) + custom domains.
 
@@ -341,6 +376,6 @@ Independent review confirmed:
 
 ## J. Final Assessment
 
-**`CONDITIONAL — implementation complete, verification incomplete`**
+**`PASS — Phase 2 complete`**
 
-All Phase 2 authentication, database migrations, RLS/RPC security definitions, repository/rate-limit abstractions, protected routes, persistent builder integration, TypeScript compilation, 18 Vitest suites (102 tests), production build, and live HTTP smoke checks are implemented and passing. However, live PostgreSQL container execution of the SQL migrations, auth triggers, and two-user RLS policies could not be performed because Docker Desktop is not running on this machine, so final live-database verification remains pending until local Supabase (`supabase start`) or an isolated staging Postgres environment is available.
+All Phase 2 authentication, database migrations, RLS/RPC security definitions, repository/rate-limit abstractions, protected routes, persistent builder integration, TypeScript compilation, 18 offline Vitest suites (102 tests), live local Supabase two-user PostgreSQL RLS/trigger/concurrency integration suite (`tests/integration/supabase.local.spec.ts`, 4 tests), production build (`npm run build`), and HTTP smoke tests (`node tests/smoke.js`) passed cleanly.

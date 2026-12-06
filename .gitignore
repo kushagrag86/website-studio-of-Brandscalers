@@ -61,6 +61,10 @@ Thumbs.db
 desktop.ini
 $RECYCLE.BIN/
 
+# Supabase CLI local runtime artifacts
+supabase/.branches/
+supabase/.temp/
+
 # ==========================================
 # IDE & EDITOR SETTINGS
 # ==========================================
