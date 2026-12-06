@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PrimaryGoalEnum } from './business-profile';
+import { validateSafeActionTarget } from '../../lib/url-safety';
 
 export const PlannedSectionSchema = z.object({
   type: z.enum([
@@ -30,6 +31,15 @@ export const PlannedPageSchema = z.object({
     label: z.string(),
     actionType: z.enum(['internal-link', 'tel', 'mailto', 'whatsapp', 'external-link']),
     target: z.string(),
+  }).superRefine((val, ctx) => {
+    const res = validateSafeActionTarget(val.actionType, val.target);
+    if (!res.valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['target'],
+        message: res.reason,
+      });
+    }
   }),
 });
 export type PlannedPage = z.infer<typeof PlannedPageSchema>;

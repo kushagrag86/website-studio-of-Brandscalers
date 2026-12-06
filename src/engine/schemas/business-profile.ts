@@ -1,4 +1,67 @@
 import { z } from 'zod';
+import {
+  validateDisplayWebsiteUrl,
+  validateEmailAddress,
+  validateImageUrl,
+  validatePhoneNumber,
+  validateSocialUrl,
+  validateWhatsappTarget,
+} from '../../lib/url-safety';
+
+const optionalSafeWebUrl = z
+  .string()
+  .superRefine((val, ctx) => {
+    if (val.trim() === '') return;
+    const res = validateDisplayWebsiteUrl(val);
+    if (!res.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.reason });
+    }
+  })
+  .optional();
+
+const optionalSafeSocialUrl = z
+  .string()
+  .superRefine((val, ctx) => {
+    if (val.trim() === '') return;
+    const res = validateSocialUrl(val);
+    if (!res.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.reason });
+    }
+  })
+  .optional();
+
+const optionalSafePhone = z
+  .string()
+  .superRefine((val, ctx) => {
+    if (val.trim() === '') return;
+    const res = validatePhoneNumber(val);
+    if (!res.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.reason });
+    }
+  })
+  .optional();
+
+const optionalSafeEmail = z
+  .string()
+  .superRefine((val, ctx) => {
+    if (val.trim() === '') return;
+    const res = validateEmailAddress(val);
+    if (!res.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.reason });
+    }
+  })
+  .optional();
+
+const optionalSafeWhatsapp = z
+  .string()
+  .superRefine((val, ctx) => {
+    if (val.trim() === '') return;
+    const res = validateWhatsappTarget(val);
+    if (!res.valid) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: res.reason });
+    }
+  })
+  .optional();
 
 export const PrimaryGoalEnum = z.enum([
   'enquiries',
@@ -21,11 +84,11 @@ export const ServiceItemSchema = z.object({
 export type ServiceItem = z.infer<typeof ServiceItemSchema>;
 
 export const ContactInfoSchema = z.object({
-  phone: z.string().optional(),
-  email: z.string().email().optional().or(z.literal('')),
-  whatsapp: z.string().optional(),
+  phone: optionalSafePhone,
+  email: optionalSafeEmail,
+  whatsapp: optionalSafeWhatsapp,
   address: z.string().optional(),
-  website: z.string().url().optional().or(z.literal('')),
+  website: optionalSafeWebUrl,
   hours: z.string().optional(),
 });
 export type ContactInfo = z.infer<typeof ContactInfoSchema>;
@@ -34,23 +97,37 @@ export const AssetSchema = z.object({
   id: z.string(),
   kind: z.enum(['logo', 'photo', 'document']),
   source: z.enum(['user', 'stock', 'demo']),
-  url: z.string(),
+  url: z.string().min(1),
   alt: z.string().optional(),
   attribution: z.string().optional(),
+}).superRefine((asset, ctx) => {
+  const allowDemo = asset.source === 'demo';
+  const res =
+    asset.kind === 'document'
+      ? validateDisplayWebsiteUrl(asset.url)
+      : validateImageUrl(asset.url, { allowRelativeDemoPath: allowDemo });
+
+  if (!res.valid) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['url'],
+      message: res.reason,
+    });
+  }
 });
 export type Asset = z.infer<typeof AssetSchema>;
 
 export const SocialLinksSchema = z.object({
-  instagram: z.string().optional(),
-  facebook: z.string().optional(),
-  linkedin: z.string().optional(),
-  twitter: z.string().optional(),
-  youtube: z.string().optional(),
-  tiktok: z.string().optional(),
+  instagram: optionalSafeSocialUrl,
+  facebook: optionalSafeSocialUrl,
+  linkedin: optionalSafeSocialUrl,
+  twitter: optionalSafeSocialUrl,
+  youtube: optionalSafeSocialUrl,
+  tiktok: optionalSafeSocialUrl,
 }).optional();
 
 export const ReferenceSiteSchema = z.object({
-  url: z.string().optional(),
+  url: optionalSafeWebUrl,
   preferredElements: z.string().optional(),
   notes: z.string().optional(),
 }).optional();
@@ -61,8 +138,17 @@ export const CategorySpecificsSchema = z.object({
   cuisine: z.string().optional(),
   menuHighlights: z.string().optional(),
   dietaryAccommodations: z.string().optional(),
-  deliveryLinks: z.string().optional(),
-  reservationLink: z.string().optional(),
+  deliveryLinks: z.string().superRefine((val, ctx) => {
+    const entries = val.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    for (const entry of entries) {
+      const res = validateDisplayWebsiteUrl(entry);
+      if (!res.valid) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Invalid delivery link: ${res.reason}` });
+        break;
+      }
+    }
+  }).optional(),
+  reservationLink: optionalSafeWebUrl,
   // Healthcare
   treatments: z.string().optional(),
   credentials: z.string().optional(),
@@ -114,7 +200,7 @@ export const BusinessProfileSchema = z.object({
   }).optional(),
   assets: z.array(AssetSchema).default([]),
   businessDescription: z.string().optional(),
-  existingWebsiteUrl: z.string().optional(),
+  existingWebsiteUrl: optionalSafeWebUrl,
   referenceSite: ReferenceSiteSchema,
   socialLinks: SocialLinksSchema,
   proofPoints: z.array(z.string()).optional(),

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { SiteHeaderProps, SafeAction } from '../../schemas/website-document';
+import { buildTelHref } from '../../../lib/url-safety';
 
 interface Props {
   props: SiteHeaderProps;
@@ -27,6 +28,8 @@ export const SiteHeader: React.FC<Props> = ({ props, activeSlug, onNavigate, onA
     }
   };
 
+  const telHref = buildTelHref(props.phone);
+
   return (
     <header className="hdr" style={{ borderBottom: '1px solid var(--line)', background: 'var(--bg)', position: 'sticky', top: 0, zIndex: 40, width: '100%' }}>
       <div className="hdr-bar" style={{ maxWidth: 1200, margin: '0 auto', padding: '16px 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
@@ -51,7 +54,9 @@ export const SiteHeader: React.FC<Props> = ({ props, activeSlug, onNavigate, onA
         <nav className="hdr-nav">
           {props.navLinks.map((link) => {
             const isActive = activeSlug === link.slug;
-            return (
+            const telHref = buildTelHref(props.phone);
+
+  return (
               <a
                 key={link.slug}
                 href={`#${link.slug}`}
@@ -75,9 +80,9 @@ export const SiteHeader: React.FC<Props> = ({ props, activeSlug, onNavigate, onA
 
         {/* CTA and Phone */}
         <div className="hdr-actions" style={{ display: 'flex', alignItems: 'center' }}>
-          {props.phone && (
+          {telHref && props.phone && (
             <a
-              href={`tel:${props.phone.replace(/\s+/g, '')}`}
+              href={telHref}
               style={{ textDecoration: 'none', color: 'var(--ink)', fontSize: '0.9rem', fontWeight: 500, whiteSpace: 'nowrap' }}
               className="hdr-phone"
             >
@@ -129,9 +134,9 @@ export const SiteHeader: React.FC<Props> = ({ props, activeSlug, onNavigate, onA
               {link.label}
             </a>
           ))}
-          {props.phone && (
+          {telHref && props.phone && (
             <a
-              href={`tel:${props.phone.replace(/\s+/g, '')}`}
+              href={telHref}
               style={{ textDecoration: 'none', color: 'var(--accent)', fontWeight: 600, fontSize: '0.95rem', paddingTop: 6 }}
             >
               📞 {props.phone}

@@ -1,11 +1,15 @@
 import React from 'react';
 import { LocationHoursProps } from '../../schemas/website-document';
+import { buildMailtoHref, buildTelHref } from '../../../lib/url-safety';
 
 interface Props {
   props: LocationHoursProps;
 }
 
 export const LocationHours: React.FC<Props> = ({ props }) => {
+  const telHref = buildTelHref(props.phone);
+  const mailtoHref = buildMailtoHref(props.email);
+
   return (
     <section className="sec lochrs" style={{ padding: 'var(--pad) 24px', background: 'var(--bg)' }}>
       <div style={{ maxWidth: 1200, margin: '0 auto' }}>
@@ -43,16 +47,16 @@ export const LocationHours: React.FC<Props> = ({ props }) => {
               <p style={{ fontFamily: 'var(--bf)', fontSize: '1.05rem', color: 'var(--muted)', lineHeight: 1.6, margin: '0 0 20px 0' }}>
                 📍 {props.address}
               </p>
-              {props.phone && (
+              {telHref && props.phone && (
                 <p style={{ margin: '0 0 10px 0' }}>
-                  <a href={`tel:${props.phone.replace(/\s+/g, '')}`} style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
+                  <a href={telHref} style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
                     📞 {props.phone}
                   </a>
                 </p>
               )}
-              {props.email && (
+              {mailtoHref && props.email && (
                 <p style={{ margin: 0 }}>
-                  <a href={`mailto:${props.email}`} style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
+                  <a href={mailtoHref} style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
                     ✉️ {props.email}
                   </a>
                 </p>

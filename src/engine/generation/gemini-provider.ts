@@ -6,6 +6,7 @@ import { ModelProvider, SectionGenerationContext } from './provider';
 import { UsageLedger } from './budget';
 import { MinimalIntake, BusinessInference, BusinessInferenceSchema } from '../schemas/inference';
 import { inferBusinessProfile } from '../inference/rules';
+import { getServerEnv } from '../../lib/env';
 
 export class GeminiProvider implements ModelProvider {
   public readonly id = 'google-gemini';
@@ -15,7 +16,7 @@ export class GeminiProvider implements ModelProvider {
   private sectionModels = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'];
 
   constructor(apiKey?: string) {
-    const key = apiKey || process.env.GEMINI_API_KEY;
+    const key = apiKey !== undefined ? apiKey : getServerEnv().GEMINI_API_KEY;
     if (key && key.trim().length > 0 && key !== 'your_gemini_api_key_here') {
       this.ai = new GoogleGenAI({ apiKey: key.trim() });
     }

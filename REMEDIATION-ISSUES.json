@@ -1,0 +1,555 @@
+{
+  "schemaVersion": "2.0",
+  "auditDate": "2026-12-07",
+  "repository": "e:/website-builder-2.0",
+  "commitHead": "87b145c",
+  "approvedBillingPolicy": {
+    "successfulAiWebsiteBuildCredits": 250,
+    "aiPoweredEditCredits": 2,
+    "staticReusableTemplateFallbackCredits": 0,
+    "internalConfidentiality": "Customer credit balance/charges only; never expose tokens, model IDs, provider USD costs, or internal ledgers to customers."
+  },
+  "summary": {
+    "totalTrackedIssues": 52,
+    "knownIssuesVerified": 36,
+    "knownIssuesStillExisting": 36,
+    "newlyDiscoveredIssues": 16,
+    "uniqueRootCauseTasks": 13,
+    "issuesByPriority": {
+      "P0": 13,
+      "P1": 32,
+      "P2": 5,
+      "P3": 2
+    },
+    "tasksByPriority": {
+      "P0": 7,
+      "P1": 5,
+      "P2": 1,
+      "P3": 0
+    },
+    "priorityAdjustmentsFromFirstAudit": [
+      {
+        "id": "KC-15",
+        "from": "P1",
+        "to": "P0",
+        "reason": "Missing upload validation and unvalidated mediaUrl rendered directly in <img> is a critical XSS/file-upload security risk."
+      },
+      {
+        "id": "KA-05",
+        "from": "P1",
+        "to": "P0",
+        "reason": "Coupling customer credits to totalTokens/75 directly violates the approved 250/2/0 billing policy and corrupts customer credit balances."
+      },
+      {
+        "id": "NEW-002",
+        "from": "P0",
+        "to": "P1",
+        "reason": "Ignored styleOverrides breaks a major editor feature but does not break core rendering, data integrity, or security."
+      },
+      {
+        "id": "NEW-016",
+        "from": "new",
+        "to": "P0",
+        "reason": "Internal AI ledger, token counts, model names, and USD costs are exposed directly to browser state, API responses, UI toolbar, and downloadable exports."
+      }
+    ]
+  },
+  "dependencyAdvisories": {
+    "production": [
+      {
+        "package": "next",
+        "installed": "15.5.28",
+        "severity": "moderate",
+        "advisories": ["GHSA-7qx7-33qx-rqx2", "GHSA-f3mh-rxg3-f5g2", "GHSA-pc58-hwjq-p385"],
+        "vulnerableRange": "<=16.3.0-preview.10",
+        "fixAvailable": true
+      },
+      {
+        "package": "postcss",
+        "installed": "transitive via next",
+        "severity": "high",
+        "advisories": ["GHSA-qx2v-qp2m-jg93", "GHSA-6g55-p6wh-862q", "GHSA-fxqj-rqcc-2cmp", "GHSA-r28c-9q8g-f849"],
+        "vulnerableRange": "<=8.5.22",
+        "fixAvailable": true
+      },
+      {
+        "package": "ws",
+        "installed": "transitive",
+        "severity": "high",
+        "advisories": ["GHSA-37g9-w4hg-h9qr"],
+        "vulnerableRange": "8.0.0 - 8.22.2",
+        "fixedVersion": ">=8.23.0",
+        "fixAvailable": true
+      },
+      {
+        "package": "zod",
+        "installed": "3.25.76",
+        "severity": "high",
+        "advisories": ["GHSA-mrhx-c7xc-m3w5"],
+        "vulnerableRange": "<4.6.6",
+        "fixedVersion": "4.6.7 (SemVer major)",
+        "fixAvailable": true
+      }
+    ],
+    "developmentOnly": [
+      {
+        "package": "vitest",
+        "installed": "3.2.7",
+        "severity": "critical",
+        "advisories": ["GHSA-82fw-gwwq-j7x9"],
+        "fixedVersion": "5.1.2 (SemVer major)"
+      },
+      {
+        "package": "tinypool",
+        "installed": "transitive via vitest",
+        "severity": "critical",
+        "advisories": ["GHSA-5gmw-xhrv-c9v3", "GHSA-85c8-ppgw-ccpr"],
+        "fixedVersion": "via vitest@5.1.2"
+      },
+      {
+        "package": "@vitest/mocker",
+        "installed": "transitive via vitest",
+        "severity": "moderate",
+        "advisories": ["GHSA-82fw-gwwq-j7x9", "GHSA-qxg6-89mg-rqv8"],
+        "fixedVersion": "via vitest@5.1.2"
+      }
+    ]
+  },
+  "consolidatedTasks": [
+    {
+      "taskId": "TASK-01",
+      "priority": "P0",
+      "title": "Server Configuration Validation, Auth Guard, Rate Limiting & Request Hardening",
+      "issueIds": ["KC-14", "KC-01", "KC-02", "KC-03"],
+      "phase": "Phase 1 & 2",
+      "effort": "Medium",
+      "dependencies": [],
+      "rootCause": "No centralized environment variable validation, unauthenticated public AI routes, no rate/concurrency/idempotency controls, and unbounded req.json() parsing with raw error leakage.",
+      "filesAffected": [
+        "src/lib/env.ts (new)",
+        "src/lib/auth.ts (new)",
+        "src/lib/rate-limit.ts (new)",
+        "src/lib/http.ts (new)",
+        "src/app/api/plan/route.ts",
+        "src/app/api/generate/route.ts"
+      ],
+      "expectedBehavior": "Server env is validated once on boot; protected API routes require verified customer session, enforce 64KB payload limits, rate limits (429), idempotency keys, and return sanitized errors.",
+      "implementationStrategy": "Implement Zod env loader (reading GEMINI_API_KEY, GEMINI_MODEL, Supabase/Redis config), create requireAuthenticatedUser() using @supabase/ssr cookies (with test-only mock adapter), add sliding-window rate limiter + idempotency middleware, and wrap JSON body parsing with byte cap + sanitized error mapper.",
+      "tests": {
+        "unit": ["Env schema validation tests (valid, missing optional keys, malformed values)", "Byte-size parser and rate-limiter window tests"],
+        "integration": ["API route tests asserting 401 unauthenticated, 413 oversized body, 429 rate-limit exceeded, and sanitized 400/500 responses"],
+        "regression": ["Reproduce anonymous POST /api/generate succeeding (200) and verify it now returns 401"],
+        "browser": ["Verify unauthenticated UI redirects/prompts login before calling AI routes"]
+      },
+      "securityImplications": "Closes unauthenticated Gemini billing drain, prevents DoS via giant JSON payloads, prevents stack/provider error disclosure.",
+      "definitionOfDone": "All protected routes reject unauthenticated, oversized, and throttled requests; env validation catches invalid config; no secrets or internal errors leak."
+    },
+    {
+      "taskId": "TASK-02",
+      "priority": "P0",
+      "title": "Persistent Multi-Tenant Database, Revisions & Credit Ledger Storage",
+      "issueIds": ["KC-12"],
+      "phase": "Phase 2",
+      "effort": "Large",
+      "dependencies": ["TASK-01"],
+      "rootCause": "All projects, website documents, credit balances, and usage records live only in ephemeral browser React state or per-request memory.",
+      "filesAffected": [
+        "src/lib/persistence/types.ts (new)",
+        "src/lib/persistence/supabase-store.ts (new)",
+        "src/lib/persistence/local-memory-store.ts (new)",
+        "supabase/migrations/*.sql (new)",
+        "src/app/api/projects/route.ts (new)",
+        "src/app/page.tsx"
+      ],
+      "expectedBehavior": "Projects, business profiles, immutable draft/published revisions, credit accounts/transactions, enquiries, and internal AI logs persist in Postgres with strict user_id RLS tenant isolation.",
+      "implementationStrategy": "Define typed Repository interface with Supabase Postgres + RLS implementation (and local memory/file store for offline tests). Add atomic Postgres RPCs for credit reservation/commit/rollback and monotonic revision numbering.",
+      "tests": {
+        "unit": ["Repository contract tests against local store"],
+        "integration": ["Cross-tenant isolation tests proving User B cannot read/edit/publish User A's projectId", "Atomic credit transaction & rollback tests"],
+        "regression": ["Verify refreshing workspace reloads persisted project and revision history rather than resetting to clinic fixture"],
+        "browser": ["E2E test: create project, reload page, verify saved draft and balance persist"]
+      },
+      "securityImplications": "Enforces tenant isolation at both application query and Postgres RLS layers; separates internal_ai_usage_logs to service_role only.",
+      "definitionOfDone": "Returning users resume drafts without re-running intake or losing live sites; cross-tenant access is blocked."
+    },
+    {
+      "taskId": "TASK-03",
+      "priority": "P0",
+      "title": "Strict Protocol-Allowlisted URL Validation & Secure Asset Upload Pipeline",
+      "issueIds": ["KC-04", "KC-15"],
+      "phase": "Phase 1 & 5",
+      "effort": "Medium",
+      "dependencies": ["TASK-01", "TASK-02"],
+      "rootCause": "SafeActionSchema only blacklists 3 schemes; mediaUrl/logoUrl/assets/socialLinks lack protocol allowlists; no upload endpoint or MIME/magic-byte/SVG protection exists.",
+      "filesAffected": [
+        "src/lib/url-safety.ts (new)",
+        "src/engine/schemas/website-document.ts",
+        "src/engine/schemas/business-profile.ts",
+        "src/app/api/assets/route.ts (new)"
+      ],
+      "expectedBehavior": "All URLs/actions validate against strict allowlists (https/http, tel, mailto, wa.me, internal slug); uploaded files accept only magic-byte-verified JPEG/PNG/WebP <=5MB (no SVG) stored in tenant-scoped Supabase Storage.",
+      "implementationStrategy": "Build url-safety validators blocking javascript:/data:/vbscript:/file:/ftp:/private IPs; apply across SafeActionSchema, mediaUrl, logoUrl, AssetSchema, SocialLinksSchema, ReferenceSiteSchema; add authenticated POST /api/assets.",
+      "tests": {
+        "unit": ["Negative URL tests for javascript:, data:, vbscript:, file:, ftp:, localhost/169.254.x.x SSRF targets", "Magic-byte MIME validation tests rejecting SVG and disguised scripts"],
+        "integration": ["POST /api/assets tests for >5MB rejection (413), SVG rejection (400), valid PNG/JPEG upload"],
+        "regression": ["Reproduce SafeActionSchema accepting file:///etc/passwd and HeroSplit accepting javascript: mediaUrl; verify both are now rejected"],
+        "browser": ["Verify uploaded image renders in preview"]
+      },
+      "securityImplications": "Eliminates stored XSS via URI schemes/SVG uploads and prevents SSRF on external URLs.",
+      "definitionOfDone": "Unsafe URLs and non-raster uploads cannot enter schemas, storage, or renderer."
+    },
+    {
+      "taskId": "TASK-04",
+      "priority": "P0",
+      "title": "Three-System Internal Accounting Separation, Verified Gemini Pricing & Strict Privacy Enforcement",
+      "issueIds": ["KA-03", "KA-01", "KA-04", "KA-05", "KA-11", "NEW-016"],
+      "phase": "Phase 3",
+      "effort": "Medium",
+      "dependencies": ["TASK-01", "TASK-02"],
+      "rootCause": "Section tokens capped at 300/600; missing usageMetadata invented; thoughtsTokenCount omitted; pricing wrong ($0.075/$0.30 vs $0.30/$2.50); customer credits coupled to tokens; retry/fallback ledgers discarded/overwritten; internal ledger, token counts, model names, and USD costs exposed to browser & exports.",
+      "filesAffected": [
+        "src/engine/generation/budget.ts",
+        "src/engine/generation/pricing.ts (new)",
+        "src/engine/generation/gemini-provider.ts",
+        "src/engine/schemas/website-document.ts",
+        "src/app/api/plan/route.ts",
+        "src/app/api/generate/route.ts",
+        "src/app/api/edit/route.ts (new)",
+        "src/app/page.tsx",
+        "src/components/export/ExportModal.tsx",
+        "src/components/export/PublishModal.tsx"
+      ],
+      "expectedBehavior": "System A (Customer Credits) charges 250/build, 2/AI edit, 0/static fallback or failure. System B (Internal AI Usage) records exact input, output, thinking, and total tokens per attempt without caps or invention. System C (Internal Provider USD) computes USD using verified official Gemini pricing. Zero internal telemetry (tokens, USD, model IDs, pricing, internal ledgers) ever leaves trusted server routes.",
+      "implementationStrategy": "Implement official pricing registry (gemini-3.5-flash-lite: $0.30/1M in, $2.50/1M out+thinking; gemini-3.1-flash-lite: $0.25/1M in, $1.50/1M out+thinking). Record one InternalUsageRecord per attempt. Separate CustomerCreditTransaction (250 / 2 / 0). Strip ledger, tokenUsage, estimatedCostUsd, model, and Est. Provider Cost from /api/generate, /api/plan, WebsiteDocument public view, BuilderPage UI, and exports.",
+      "tests": {
+        "unit": ["Token recording >300 & thoughtsTokenCount test", "Official USD cost calculation test", "Credit charge tests (250 build, 2 edit, 0 fallback/failure)", "Retry attempt telemetry preservation test"],
+        "integration": ["API response privacy tests asserting /api/plan, /api/generate, /api/edit, /api/publish never contain tokenUsage, estimatedCostUsd, model, or internal ledger fields"],
+        "regression": ["Reproduce Math.min(300) truncation and /api/generate returning ledger.estimatedCostUsd to client; verify fixed"],
+        "browser": ["Assert BuilderPage DOM and network responses never display provider USD cost, token counts, or Gemini model strings"]
+      },
+      "securityImplications": "Protects confidential unit economics, provider margins, pricing, and prompt/error telemetry from customer/public exposure.",
+      "definitionOfDone": "All three accounting systems operate independently on server; approved 250/2/0 billing enforced; zero internal telemetry leaks to client or exports."
+    },
+    {
+      "taskId": "TASK-05",
+      "priority": "P0",
+      "title": "Single-Model Gemini Hardening, Strict Typed Validation & Atomic Static Fallback",
+      "issueIds": ["KA-02", "KA-06", "KA-07", "KA-08", "KA-09", "KA-10", "KC-13", "NEW-010"],
+      "phase": "Phase 3",
+      "effort": "Large",
+      "dependencies": ["TASK-01", "TASK-04"],
+      "rootCause": "Multi-model fallback loop across 3 Gemini endpoints, missing responseJsonSchema, uncleaned setTimeout without AbortController, unvalidated SectionSchema.props allowing rawProps into WebsiteDocument, non-atomic section-by-section FixtureProvider mixing, swallowed errors, and Date.now() ID collisions.",
+      "filesAffected": [
+        "src/engine/generation/gemini-provider.ts",
+        "src/engine/generation/pipeline.ts",
+        "src/engine/generation/static-fallback.ts (new)",
+        "src/engine/generation/fixture-provider.ts",
+        "src/engine/schemas/website-document.ts",
+        "src/engine/editor/editor-core.ts"
+      ],
+      "expectedBehavior": "Uses one explicitly configured Gemini model with responseJsonSchema, AbortController timeouts, and bounded transient retries (max 1). Every Section.props is validated via WebsiteDocumentSchema superRefine before reaching renderer. On AI failure, entire build falls back atomically to a category-specific reusable static template at 0 credits without mixing partial AI sections. Uses crypto.randomUUID() for IDs.",
+      "implementationStrategy": "Enforce validateSectionProps inside SectionSchema.superRefine; remove multi-model array in GeminiProvider; add AbortController + clearTimeout; pass JSON schema; remove per-section FixtureProvider fallback and build atomic staticFallbackGenerate(profile); surface errors cleanly.",
+      "tests": {
+        "unit": ["SectionSchema negative tests proving invalid props fail WebsiteDocumentSchema.safeParse", "Single-model enforcement & bounded retry tests", "AbortController timer cleanup tests", "UUID uniqueness test"],
+        "integration": ["Pipeline mid-generation failure test verifying atomic static fallback (0 credits, 0 mixed AI/fixture sections)"],
+        "regression": ["Reproduce pipeline.ts storing invalid rawProps and mixing AI plan with fixture sections; verify blocked/atomic"],
+        "browser": ["Verify fallback generation renders valid complete site with clear status"]
+      },
+      "securityImplications": "Prevents unvalidated/malformed AI output from bypassing renderer prop validation.",
+      "definitionOfDone": "Single configured Gemini model enforced; invalid props impossible in WebsiteDocument; atomic zero-credit static fallback verified."
+    },
+    {
+      "taskId": "TASK-06",
+      "priority": "P0",
+      "title": "Purge Fabricated Business Facts & Complete Adaptive Question Catalog",
+      "issueIds": ["KB-01", "NEW-001"],
+      "phase": "Phase 4",
+      "effort": "Medium",
+      "dependencies": ["TASK-05"],
+      "rootCause": "IntakeModal, QUESTION_CATALOG, and FixtureProvider fabricate phone numbers, emails, addresses, credentials, ROI stats, SLAs, and verified testimonials; 10 recommendedQuestionIds in rules.ts are absent from QUESTION_CATALOG.",
+      "filesAffected": [
+        "src/components/intake/IntakeModal.tsx",
+        "src/engine/adaptive-questions/catalog.ts",
+        "src/engine/inference/rules.ts",
+        "src/engine/generation/fixture-provider.ts",
+        "src/engine/generation/static-fallback.ts"
+      ],
+      "expectedBehavior": "Zero fabricated contact details, credentials, prices, metrics, or verified reviews are ever injected. Unprovided optional sections (testimonials, stats, hours) are omitted or marked as explicit missing-info placeholders. Every recommendedQuestionId across all archetypes resolves in QUESTION_CATALOG.",
+      "implementationStrategy": "Remove all fake defaultValues and fallback strings; add the 10 missing question definitions (with aiCallPolicy: 'never' and empty defaults) for hospitality, event-venue, nonprofit, personal-brand, agency, and education; update static fallback to use only verified profile fields.",
+      "tests": {
+        "unit": ["Referential integrity test asserting 100% of ARCHETYPE_RULES.recommendedQuestionIds exist in QUESTION_CATALOG", "Tests confirming omitted contact/proof fields stay absent rather than filled with +44/+123/Alex Morgan"],
+        "integration": ["Static fallback generation tests across multiple archetypes verifying zero fabricated facts"],
+        "regression": ["Reproduce missing questions for hospitality/nonprofit and fake +44 121 496 0888 injection; verify fixed"],
+        "browser": ["Intake test confirming blank optional fields produce honest missing-info notices"]
+      },
+      "securityImplications": "Prevents deceptive/fraudulent business claims (fake medical registrations, fake reviews, wrong phone numbers) from being published.",
+      "definitionOfDone": "100% question ID coverage across all archetypes; zero fabricated business data anywhere in intake or generation."
+    },
+    {
+      "taskId": "TASK-07",
+      "priority": "P1",
+      "title": "Category vs. Sales-Model Separation, Onboarding Wizard Alignment & Page Policy Unification",
+      "issueIds": ["KB-02", "KB-03", "KC-11", "NEW-004"],
+      "phase": "Phase 4",
+      "effort": "Medium",
+      "dependencies": ["TASK-06"],
+      "rootCause": "Inference conflates business category with operating/sales model; IntakeModal skips /api/plan, ignores common_style_direction and required validation, leaks stale answers on override, lacks multiselect/url inputs, and disagrees with schemas/QA on required pages.",
+      "filesAffected": [
+        "src/engine/inference/rules.ts",
+        "src/engine/schemas/inference.ts",
+        "src/engine/schemas/business-profile.ts",
+        "src/engine/schemas/site-plan.ts",
+        "src/engine/schemas/website-document.ts",
+        "src/engine/qa/checks.ts",
+        "src/components/intake/IntakeModal.tsx",
+        "src/app/api/infer/route.ts (new)"
+      ],
+      "expectedBehavior": "Business category (13+ archetypes) is cleanly separated from operating/sales model (informational, whatsapp_catalogue, external_checkout, integrated_checkout); Step 3 validates required answers and supports url/multiselect; Step 4 previews real editable SitePlan via /api/plan; page requirements match across UI, schemas, generators, and QA.",
+      "implementationStrategy": "Add operatingModel dimension to BusinessInference/BusinessProfile; honor explicit Ecommerce category selection; reset incompatible answers on archetype change; wire optional bounded ambiguity route; enforce one canonical required-pages policy (e.g. home + contact required, >=3 pages total when about/services included).",
+      "tests": {
+        "unit": ["Inference tests for retail informational vs WhatsApp catalogue vs ecommerce store", "Canonical page policy tests across schemas & QA"],
+        "integration": ["POST /api/infer ambiguity fallback test (mocked)"],
+        "regression": ["Reproduce Ecommerce category with 'skincare serums' offer falling back to mixed-other; verify inferred as ecommerce/retail"],
+        "browser": ["Wizard test checking required field validation, plan preview, and back-navigation answer preservation"]
+      },
+      "securityImplications": "Ensures ambiguity fallback route enforces auth, rate limits, and minimum non-PII payload.",
+      "definitionOfDone": "All business categories & sales models work cleanly; onboarding, plan review, schemas, and QA share consistent rules."
+    },
+    {
+      "taskId": "TASK-08",
+      "priority": "P1",
+      "title": "Customer Asset Library UI & Original Photo/Logo Binding",
+      "issueIds": ["KB-04", "NEW-006"],
+      "phase": "Phase 5",
+      "effort": "Large",
+      "dependencies": ["TASK-03", "TASK-07"],
+      "rootCause": "IntakeModal hardcodes assets: []; generators ignore profile.assets and substitute stock URLs; SiteHeader ignores logoUrl; LocationHours hardcodes 'Practice Address & Contact'.",
+      "filesAffected": [
+        "src/components/intake/IntakeModal.tsx",
+        "src/components/assets/AssetManager.tsx (new)",
+        "src/engine/generation/gemini-provider.ts",
+        "src/engine/generation/static-fallback.ts",
+        "src/engine/renderer/components/SiteHeader.tsx",
+        "src/engine/renderer/components/LocationHours.tsx"
+      ],
+      "expectedBehavior": "Customers can upload/select original logos and business photos; generators bind customer assets into SiteHeader (logoUrl), HeroSplit, FeatureRow, and GalleryGrid without replacing them with random stock images; LocationHours uses business-agnostic heading.",
+      "implementationStrategy": "Add AssetManager step/drawer wired to POST /api/assets; pass verified user assets into SitePlan/section generation and static fallback; render logoUrl <img> in SiteHeader; update LocationHours heading to 'Address & Contact'.",
+      "tests": {
+        "unit": ["SiteHeader logoUrl rendering test", "LocationHours neutral copy test", "Static fallback asset-binding priority test"],
+        "integration": ["End-to-end build with uploaded logo + 2 photos verifying those exact URLs appear in generated WebsiteDocument"],
+        "regression": ["Reproduce SiteHeader dropping logoUrl and LocationHours showing 'Practice' for a restaurant; verify fixed"],
+        "browser": ["Upload asset in UI and verify rendered <img> loads with naturalWidth > 0"]
+      },
+      "securityImplications": "Uses only validated/uploaded asset URLs from TASK-03.",
+      "definitionOfDone": "Customer logos and photos appear reliably across generated and fallback sites without random stock replacement."
+    },
+    {
+      "taskId": "TASK-09",
+      "priority": "P1",
+      "title": "Renderer Reliability, Style Overrides, Responsive Fixes & Domain Components",
+      "issueIds": ["NEW-002", "NEW-007", "KC-07", "KB-08", "NEW-005", "NEW-008"],
+      "phase": "Phase 5 & 6",
+      "effort": "Large",
+      "dependencies": ["TASK-05"],
+      "rootCause": "section.styleOverrides ignored by WebsiteRenderer; no React ErrorBoundary; FeatureRow/GalleryGrid overflow <390px containers; builder-ui.css masks overflow and shrinks hero .btn-primary on mobile; domain-specific components missing despite .bs CSS existing; preset switcher leaves design.family stale.",
+      "filesAffected": [
+        "src/engine/renderer/WebsiteRenderer.tsx",
+        "src/engine/renderer/SectionErrorBoundary.tsx (new)",
+        "src/engine/renderer/registry.tsx",
+        "src/engine/renderer/components/FeatureRow.tsx",
+        "src/engine/renderer/components/GalleryGrid.tsx",
+        "src/engine/renderer/components/ProductCatalogue.tsx (new, optional per approval)",
+        "src/engine/renderer/components/MenuShowcase.tsx (new, optional per approval)",
+        "src/styles/builder-ui.css",
+        "src/app/page.tsx"
+      ],
+      "expectedBehavior": "styleOverrides visibly style sections; section exceptions are caught by SectionErrorBoundary; zero horizontal overflow at 360/390/768/1440px; mobile header CSS scoped to .hdr; preset changes sync design.family and updatedAt.",
+      "implementationStrategy": "Apply scoped wrapper data-cards/data-align/data-density attributes per section; add SectionErrorBoundary; fix grid tracks to minmax(min(100%, 260px), 1fr); scope .hdr .btn.btn-primary; sync family in handlePresetChange; add domain components if approved.",
+      "tests": {
+        "unit": ["Renderer tests for styleOverrides data-* attributes and SectionErrorBoundary isolation", "Preset family sync test"],
+        "integration": ["Render all components across all 4 design families without runtime errors"],
+        "regression": ["Reproduce 360px overflow in FeatureRow and unapplied styleOverrides; verify fixed"],
+        "browser": ["Playwright checks asserting documentElement.scrollWidth <= clientWidth at 1440, 768, 390, 360px"]
+      },
+      "securityImplications": "Error boundaries prevent uncaught DOM crashes from untrusted/edge content.",
+      "definitionOfDone": "Renderer faithfully reflects all style tokens/overrides with zero responsive overflow across all viewports."
+    },
+    {
+      "taskId": "TASK-10",
+      "priority": "P1",
+      "title": "Real Conversion Integrations (Enquiries, CTAs, WhatsApp/Booking/Ecommerce, Socials) & Editor Sync",
+      "issueIds": ["KB-05", "KB-06", "KC-06", "KB-07", "KB-09", "KB-10", "NEW-003"],
+      "phase": "Phase 6",
+      "effort": "Large",
+      "dependencies": ["TASK-02", "TASK-03", "TASK-04", "TASK-07"],
+      "rootCause": "CTAs only show toast; ContactForm has no /api/enquiries backend; socialLinks uncollected/unrendered; WhatsApp/booking/ecommerce actions unconfigured; SectionEditor doesn't sync on page switch or support AI 2-credit edits/reorder.",
+      "filesAffected": [
+        "src/app/api/enquiries/route.ts (new)",
+        "src/app/api/edit/route.ts (new)",
+        "src/engine/renderer/components/ContactForm.tsx",
+        "src/engine/renderer/components/SiteFooter.tsx",
+        "src/engine/renderer/components/SiteHeader.tsx",
+        "src/engine/renderer/components/HeroSplit.tsx",
+        "src/engine/renderer/components/HeroCentered.tsx",
+        "src/engine/renderer/components/CallToAction.tsx",
+        "src/engine/renderer/components/ServiceGrid.tsx",
+        "src/engine/renderer/components/FeatureRow.tsx",
+        "src/components/editor/SectionEditor.tsx",
+        "src/app/page.tsx"
+      ],
+      "expectedBehavior": "CTAs execute real validated tel/mailto/WhatsApp/external actions; ContactForm submits to /api/enquiries (persisting + emailing if Resend configured); socialLinks validate and render in SiteFooter; unsupported checkout is never shown; SectionEditor syncs across pages, surfaces errors, supports reorder, and supports 2-credit AI edits.",
+      "implementationStrategy": "Implement /api/enquiries (rate-limited, honeypot-protected) and /api/edit (reserving 2 credits); convert action buttons to safe semantic links/handlers; sync SectionEditor useEffect on activeSlug; omit non-functional checkout/booking UI unless configured.",
+      "tests": {
+        "unit": ["CTA action rendering tests for all 5 SafeAction types", "Social link rendering tests"],
+        "integration": ["POST /api/enquiries persistence & rate-limit tests", "POST /api/edit 2-credit charge & failure-rollback tests"],
+        "regression": ["Reproduce ContactForm faking submission and SectionEditor keeping stale sectionId on page switch; verify fixed"],
+        "browser": ["E2E test: submit contact form, verify stored enquiry; test section editor across pages and reorder"]
+      },
+      "securityImplications": "Enforces rate limits & XSS sanitization on public enquiry submissions and credit/auth checks on AI edits.",
+      "definitionOfDone": "All advertised CTAs, forms, social links, and manual/AI edits work end-to-end with truthful capability gating."
+    },
+    {
+      "taskId": "TASK-11",
+      "priority": "P0",
+      "title": "Unified QA Gate, Non-Bypassable Publish Validation & Persistent Live Publishing",
+      "issueIds": ["KC-10", "KC-05", "NEW-009"],
+      "phase": "Phase 7",
+      "effort": "Large",
+      "dependencies": ["TASK-02", "TASK-03", "TASK-07", "TASK-10"],
+      "rootCause": "QA verdict ('NO-GO') contradicts canPublish (true); options.force bypasses blockers; QA misses nested CTAs/data: URIs/images/alt-text; publishing is unpersisted demo JSON with hardcoded version=2 and no permanent URL.",
+      "filesAffected": [
+        "src/engine/qa/checks.ts",
+        "src/engine/export/publish-adapter.ts",
+        "src/components/export/PublishModal.tsx",
+        "src/app/api/publish/route.ts (new)",
+        "src/app/sites/[slug]/page.tsx (new)",
+        "src/app/sites/[slug]/[pageSlug]/page.tsx (new)"
+      ],
+      "expectedBehavior": "Any blocking or critical failure sets canPublish=false and verdict='NO-GO' with zero force bypass. QA recursively verifies all CTAs, links, media URLs, alt text, and unsafe protocols. POST /api/publish runs server-side QA, persists immutable incremented snapshot, preserves prior live version on failure, and serves live site at /sites/[slug].",
+      "implementationStrategy": "Unify QA gate logic and recursive link/media traversal; remove options.force; build POST /api/publish requiring explicit confirmation + server QA + auth; create /sites/[slug] SSR/ISR renderer routes.",
+      "tests": {
+        "unit": ["QA checks for nested broken CTAs, unsafe data: mediaUrl, missing alt text, and NO-GO === !canPublish invariant"],
+        "integration": ["POST /api/publish tests for blocker rejection, monotonic version increment (v1->v2->v3), and rollback preservation"],
+        "regression": ["Reproduce P1 warning giving verdict='NO-GO' with canPublish=true and options.force bypassing blocker; verify impossible"],
+        "browser": ["E2E publish flow -> navigate to permanent /sites/[slug] URL and verify rendered multi-page site"]
+      },
+      "securityImplications": "Prevents publishing sites with XSS/broken links/unverified claims; public /sites/[slug] only serves explicitly published snapshots.",
+      "definitionOfDone": "Publish gate is unified and server-enforced; published sites resolve at permanent URLs with immutable version snapshots."
+    },
+    {
+      "taskId": "TASK-12",
+      "priority": "P1",
+      "title": "Deterministic Mocked Unit Suite, Accessibility Hardening & Playwright E2E Suite",
+      "issueIds": ["NEW-011", "KC-08", "KC-09"],
+      "phase": "Phase 8",
+      "effort": "Large",
+      "dependencies": ["TASK-05", "TASK-09", "TASK-10", "TASK-11"],
+      "rootCause": "tests/gemini.test.ts fails offline, runs paid live calls by default, and has catch-passing bug; modals/mobile menu lack ARIA/keyboard semantics; no Playwright + axe-core browser E2E tests exist.",
+      "filesAffected": [
+        "tests/gemini.test.ts",
+        "tests/live-gemini.benchmark.ts (new, opt-in)",
+        "src/engine/renderer/components/SiteHeader.tsx",
+        "src/components/intake/IntakeModal.tsx",
+        "src/components/export/ExportModal.tsx",
+        "src/components/export/PublishModal.tsx",
+        "playwright.config.ts (new)",
+        "tests/e2e/*.spec.ts (new)",
+        "package.json"
+      ],
+      "expectedBehavior": "npm test runs 100% deterministically offline with mocked @google/genai and zero paid requests. Modals and mobile menu meet ARIA/keyboard standards. Playwright + axe-core E2E suite verifies onboarding, generation, navigation, responsive overflow, forms, editor, QA, and publishing.",
+      "implementationStrategy": "Refactor tests/gemini.test.ts to mock GoogleGenAI cleanly; move optional live benchmark behind RUN_LIVE_AI_TESTS=true; add role='dialog', aria-modal, Escape/focus handling, aria-expanded; add Playwright + @axe-core/playwright tests.",
+      "tests": {
+        "unit": ["Mocked GeminiProvider tests (success, malformed JSON, timeout, transient retry)"],
+        "integration": ["API & persistence integration suite"],
+        "regression": ["Verify offline npm test passes with empty GEMINI_API_KEY"],
+        "browser": ["Playwright E2E + axe-core WCAG AA checks across 1440/768/390/360px"]
+      },
+      "securityImplications": "Verifies client/DOM XSS protection and prevents accidental paid API execution in CI.",
+      "definitionOfDone": "Full Vitest + Playwright + axe-core test suites pass deterministically offline."
+    },
+    {
+      "taskId": "TASK-13",
+      "priority": "P2",
+      "title": "Dependency Hardening, ESLint Configuration, Font/Root Cleanup & Documentation Sync",
+      "issueIds": ["NEW-012", "NEW-013", "NEW-014", "NEW-015"],
+      "phase": "Phase 8",
+      "effort": "Medium",
+      "dependencies": ["TASK-04", "TASK-05", "TASK-11", "TASK-12"],
+      "rootCause": "Unused @google/generative-ai package, missing ESLint config/script, npm audit vulnerabilities, unoptimized 11-font link (missing Open Sans), root HTML/PNG clutter, and outdated docs.",
+      "filesAffected": [
+        "package.json",
+        "package-lock.json",
+        "eslint.config.mjs (new)",
+        "src/app/layout.tsx",
+        "src/engine/design/tokens.ts",
+        "README.md",
+        ".env.example",
+        "DECISIONS.md"
+      ],
+      "expectedBehavior": "ESLint passes with 0 errors; unused @google/generative-ai removed; addressable production vulnerabilities patched; Open Sans loaded and fonts optimized; root cleaned; docs match verified codebase.",
+      "implementationStrategy": "Remove @google/generative-ai, install eslint/eslint-config-next, patch next/postcss/ws (and evaluate zod/vitest major upgrades carefully), add Open Sans & optimize fonts, archive reference HTML/PNGs, update docs from verified outputs.",
+      "tests": {
+        "unit": ["npm test", "npx tsc --noEmit"],
+        "integration": ["npm run build", "npm run lint"],
+        "regression": ["npm audit --omit=dev check"],
+        "browser": ["Visual font check"]
+      },
+      "securityImplications": "Patches known Next.js, PostCSS, ws, and Zod advisories.",
+      "definitionOfDone": "Lint, typecheck, build, unit, and E2E suites pass; docs accurately describe the verified system."
+    }
+  ],
+  "issues": [
+    { "id": "KA-01", "source": "known_audit", "rootCauseTaskId": "TASK-04", "priority": "P1", "stillExists": true, "title": "Outdated Gemini pricing ($0.075/$0.30 vs official $0.30/$2.50)", "files": ["src/engine/generation/budget.ts", "src/app/page.tsx"] },
+    { "id": "KA-02", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P1", "stillExists": true, "title": "Inconsistent and invalid Gemini model IDs across docs and code", "files": ["src/engine/generation/gemini-provider.ts", "src/engine/generation/provider.ts", "src/app/page.tsx", "README.md", ".env.example", "DECISIONS.md", "src/fixtures/*.json"] },
+    { "id": "KA-03", "source": "known_audit", "rootCauseTaskId": "TASK-04", "priority": "P0", "stillExists": true, "title": "Section tokens capped at 300/600, missing metadata invented, thoughtsTokenCount omitted", "files": ["src/engine/generation/gemini-provider.ts", "src/engine/generation/budget.ts"] },
+    { "id": "KA-04", "source": "known_audit", "rootCauseTaskId": "TASK-04", "priority": "P1", "stillExists": true, "title": "Inaccurate USD cost calculations and client-side multiplier", "files": ["src/engine/generation/budget.ts", "src/app/api/generate/route.ts", "src/app/page.tsx"] },
+    { "id": "KA-05", "source": "known_audit", "rootCauseTaskId": "TASK-04", "priority": "P0", "priorityChangedFrom": "P1", "stillExists": true, "title": "Customer credits coupled to token volume (totalTokens/75) instead of approved 250/2/0 billing policy", "files": ["src/engine/generation/budget.ts", "src/engine/generation/pipeline.ts"] },
+    { "id": "KA-06", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P1", "stillExists": true, "title": "Unnecessary multi-model fallback loop on all errors", "files": ["src/engine/generation/gemini-provider.ts"] },
+    { "id": "KA-07", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P1", "stillExists": true, "title": "Non-atomic fallback mixes AI sections with FixtureProvider sections", "files": ["src/engine/generation/pipeline.ts", "src/engine/generation/gemini-provider.ts"] },
+    { "id": "KA-08", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P1", "stillExists": true, "title": "Timeout leaks timers and omits AbortController cancellation", "files": ["src/engine/generation/pipeline.ts", "src/engine/generation/gemini-provider.ts"] },
+    { "id": "KA-09", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P0", "stillExists": true, "title": "Invalid section props can enter WebsiteDocument and reach renderer", "files": ["src/engine/generation/pipeline.ts", "src/engine/schemas/website-document.ts", "src/engine/editor/editor-core.ts"] },
+    { "id": "KA-10", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P1", "stillExists": true, "title": "Missing responseJsonSchema and incomplete malformed-response validation", "files": ["src/engine/generation/gemini-provider.ts"] },
+    { "id": "KA-11", "source": "known_audit", "rootCauseTaskId": "TASK-04", "priority": "P1", "stillExists": true, "title": "Inconsistent accounting across retries, timeouts, and discarded fallback ledgers", "files": ["src/engine/generation/gemini-provider.ts", "src/engine/generation/pipeline.ts", "src/engine/generation/budget.ts"] },
+    { "id": "KB-01", "source": "known_audit", "rootCauseTaskId": "TASK-06", "priority": "P0", "stillExists": true, "title": "Hardcoded fake phones, emails, addresses, testimonials, credentials, and proof points", "files": ["src/components/intake/IntakeModal.tsx", "src/engine/adaptive-questions/catalog.ts", "src/engine/generation/fixture-provider.ts"] },
+    { "id": "KB-02", "source": "known_audit", "rootCauseTaskId": "TASK-07", "priority": "P1", "stillExists": true, "title": "Category inference conflates category vs sales model and skips ambiguity fallback", "files": ["src/engine/inference/rules.ts", "src/components/intake/IntakeModal.tsx"] },
+    { "id": "KB-03", "source": "known_audit", "rootCauseTaskId": "TASK-07", "priority": "P1", "stillExists": true, "title": "Inconsistent page requirements across onboarding, schemas, generation, and QA", "files": ["src/components/intake/IntakeModal.tsx", "src/engine/schemas/site-plan.ts", "src/engine/schemas/website-document.ts", "src/engine/generation/fixture-provider.ts", "src/engine/qa/checks.ts"] },
+    { "id": "KB-04", "source": "known_audit", "rootCauseTaskId": "TASK-08", "priority": "P1", "stillExists": true, "title": "Missing customer asset-library integration; assets=[] and stock photo substitution", "files": ["src/components/intake/IntakeModal.tsx", "src/engine/generation/fixture-provider.ts", "src/engine/generation/gemini-provider.ts"] },
+    { "id": "KB-05", "source": "known_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "Social profile links defined in schema but never collected, validated, or rendered", "files": ["src/engine/schemas/business-profile.ts", "src/engine/schemas/website-document.ts", "src/components/intake/IntakeModal.tsx", "src/engine/renderer/components/SiteFooter.tsx"] },
+    { "id": "KB-06", "source": "known_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "Contact forms are local demo state toggles without backend integration", "files": ["src/engine/renderer/components/ContactForm.tsx", "src/engine/schemas/website-document.ts"] },
+    { "id": "KB-07", "source": "known_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "CTAs (tel, mailto, whatsapp, external-link) only show toast and do not execute", "files": ["src/app/page.tsx", "src/engine/renderer/components/*.tsx"] },
+    { "id": "KB-08", "source": "known_audit", "rootCauseTaskId": "TASK-09", "priority": "P2", "stillExists": true, "title": "Missing business-specific components despite existing BrandScalers CSS classes", "files": ["src/engine/renderer/registry.tsx", "src/engine/schemas/website-document.ts", "src/styles/brandscalers-library.css"] },
+    { "id": "KB-09", "source": "known_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "Ecommerce flows inferred by rules but unsupported by renderer and unmapped in intake", "files": ["src/engine/inference/rules.ts", "src/components/intake/IntakeModal.tsx", "src/engine/renderer/registry.tsx"] },
+    { "id": "KB-10", "source": "known_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "WhatsApp and external booking/ordering channels uncollected and ignored by generators", "files": ["src/components/intake/IntakeModal.tsx", "src/engine/generation/fixture-provider.ts", "src/engine/generation/gemini-provider.ts"] },
+    { "id": "KC-01", "source": "known_audit", "rootCauseTaskId": "TASK-01", "priority": "P0", "stillExists": true, "title": "API routes lack authentication and authorization", "files": ["src/app/api/plan/route.ts", "src/app/api/generate/route.ts"] },
+    { "id": "KC-02", "source": "known_audit", "rootCauseTaskId": "TASK-01", "priority": "P0", "stillExists": true, "title": "Missing rate limiting, concurrency guard, and idempotency keys", "files": ["src/app/api/plan/route.ts", "src/app/api/generate/route.ts"] },
+    { "id": "KC-03", "source": "known_audit", "rootCauseTaskId": "TASK-01", "priority": "P1", "stillExists": true, "title": "Missing request-size limits, full validation, and sanitized errors", "files": ["src/app/api/plan/route.ts", "src/app/api/generate/route.ts"] },
+    { "id": "KC-04", "source": "known_audit", "rootCauseTaskId": "TASK-03", "priority": "P0", "stillExists": true, "title": "Weak blacklist URL checks and unvalidated media/asset/social URLs", "files": ["src/engine/schemas/website-document.ts", "src/engine/schemas/business-profile.ts"] },
+    { "id": "KC-05", "source": "known_audit", "rootCauseTaskId": "TASK-11", "priority": "P1", "stillExists": true, "title": "Publishing is local JSON download only with hardcoded version=2", "files": ["src/engine/export/publish-adapter.ts", "src/components/export/PublishModal.tsx"] },
+    { "id": "KC-06", "source": "known_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "Contact form has no server-side submission or enquiry persistence/delivery", "files": ["src/engine/renderer/components/ContactForm.tsx"] },
+    { "id": "KC-07", "source": "known_audit", "rootCauseTaskId": "TASK-09", "priority": "P1", "stillExists": true, "title": "Responsive grid overflow in FeatureRow/GalleryGrid masked by overflow-x: hidden", "files": ["src/engine/renderer/components/FeatureRow.tsx", "src/engine/renderer/components/GalleryGrid.tsx", "src/styles/builder-ui.css"] },
+    { "id": "KC-08", "source": "known_audit", "rootCauseTaskId": "TASK-12", "priority": "P1", "stillExists": true, "title": "Accessibility gaps in modals/mobile nav and no automated axe-core testing", "files": ["src/engine/renderer/components/SiteHeader.tsx", "src/components/intake/IntakeModal.tsx", "src/components/export/ExportModal.tsx", "src/components/export/PublishModal.tsx"] },
+    { "id": "KC-09", "source": "known_audit", "rootCauseTaskId": "TASK-12", "priority": "P1", "stillExists": true, "title": "No browser-based Playwright E2E test suite exists", "files": ["package.json", "tests/smoke.js"] },
+    { "id": "KC-10", "source": "known_audit", "rootCauseTaskId": "TASK-11", "priority": "P0", "stillExists": true, "title": "Inconsistent QA verdict ('NO-GO') vs canPublish (true) and options.force bypass", "files": ["src/engine/qa/checks.ts", "src/engine/export/publish-adapter.ts"] },
+    { "id": "KC-11", "source": "known_audit", "rootCauseTaskId": "TASK-07", "priority": "P1", "stillExists": true, "title": "Page count mismatch between schemas (.min(3)), UI (1+), and QA (4 fixed slugs)", "files": ["src/engine/qa/checks.ts", "src/engine/schemas/site-plan.ts", "src/engine/schemas/website-document.ts"] },
+    { "id": "KC-12", "source": "known_audit", "rootCauseTaskId": "TASK-02", "priority": "P0", "stillExists": true, "title": "Missing persistence for customers, projects, versions, credits, enquiries, and assets", "files": ["src/app/page.tsx", "src/engine/export/publish-adapter.ts", "src/engine/generation/budget.ts", "src/app/api/generate/route.ts"] },
+    { "id": "KC-13", "source": "known_audit", "rootCauseTaskId": "TASK-05", "priority": "P0", "stillExists": true, "title": "Error handling masks failures, swallows errors, and reports false success", "files": ["src/engine/generation/pipeline.ts", "src/engine/generation/gemini-provider.ts", "src/components/editor/SectionEditor.tsx", "tests/gemini.test.ts"] },
+    { "id": "KC-14", "source": "known_audit", "rootCauseTaskId": "TASK-01", "priority": "P1", "stillExists": true, "title": "Missing startup env validation and unused INITIAL_BUILD_CREDIT_CAP", "files": ["src/engine/generation/budget.ts", "src/engine/generation/gemini-provider.ts", ".env.example"] },
+    { "id": "KC-15", "source": "known_audit", "rootCauseTaskId": "TASK-03", "priority": "P0", "priorityChangedFrom": "P1", "stillExists": true, "title": "Insecure/missing customer asset upload validation and unvalidated <img src>", "files": ["src/engine/schemas/business-profile.ts", "src/engine/renderer/components/HeroSplit.tsx", "src/engine/renderer/components/FeatureRow.tsx", "src/engine/renderer/components/GalleryGrid.tsx"] },
+    { "id": "NEW-001", "source": "new_audit", "rootCauseTaskId": "TASK-06", "priority": "P0", "stillExists": true, "title": "10 recommendedQuestionIds in rules.ts missing from QUESTION_CATALOG", "files": ["src/engine/inference/rules.ts", "src/engine/adaptive-questions/catalog.ts"] },
+    { "id": "NEW-002", "source": "new_audit", "rootCauseTaskId": "TASK-09", "priority": "P1", "priorityChangedFrom": "P0", "stillExists": true, "title": "section.styleOverrides edited in SectionEditor are ignored by WebsiteRenderer", "files": ["src/engine/renderer/WebsiteRenderer.tsx", "src/engine/renderer/registry.tsx", "src/components/editor/SectionEditor.tsx"] },
+    { "id": "NEW-003", "source": "new_audit", "rootCauseTaskId": "TASK-10", "priority": "P1", "stillExists": true, "title": "SectionEditor fails to sync on page change and lacks AI edit/reorder/item controls", "files": ["src/components/editor/SectionEditor.tsx", "src/engine/editor/editor-core.ts"] },
+    { "id": "NEW-004", "source": "new_audit", "rootCauseTaskId": "TASK-07", "priority": "P1", "stillExists": true, "title": "IntakeModal skips /api/plan, ignores common_style_direction & required checks, omits multiselect/url", "files": ["src/components/intake/IntakeModal.tsx"] },
+    { "id": "NEW-005", "source": "new_audit", "rootCauseTaskId": "TASK-09", "priority": "P2", "stillExists": true, "title": "Builder toolbar overflows narrow viewports and mobile CSS shrinks preview .btn.btn-primary", "files": ["src/styles/builder-ui.css", "src/app/page.tsx"] },
+    { "id": "NEW-006", "source": "new_audit", "rootCauseTaskId": "TASK-08", "priority": "P1", "stillExists": true, "title": "SiteHeader ignores logoUrl and LocationHours hardcodes 'Practice Address & Contact'", "files": ["src/engine/renderer/components/SiteHeader.tsx", "src/engine/renderer/components/LocationHours.tsx"] },
+    { "id": "NEW-007", "source": "new_audit", "rootCauseTaskId": "TASK-09", "priority": "P1", "stillExists": true, "title": "No React ErrorBoundary wraps WebsiteRenderer or individual sections", "files": ["src/engine/renderer/WebsiteRenderer.tsx", "src/engine/renderer/registry.tsx"] },
+    { "id": "NEW-008", "source": "new_audit", "rootCauseTaskId": "TASK-09", "priority": "P2", "stillExists": true, "title": "Preset selector leaves design.family stale and showToast races setTimeout", "files": ["src/app/page.tsx"] },
+    { "id": "NEW-009", "source": "new_audit", "rootCauseTaskId": "TASK-11", "priority": "P1", "stillExists": true, "title": "QA checks miss nested CTAs, data:/vbscript: URIs, and broken/unlabelled images", "files": ["src/engine/qa/checks.ts"] },
+    { "id": "NEW-010", "source": "new_audit", "rootCauseTaskId": "TASK-05", "priority": "P1", "stillExists": true, "title": "Millisecond projectId collisions and missing Open Sans font in RootLayout", "files": ["src/engine/generation/pipeline.ts", "src/app/layout.tsx"] },
+    { "id": "NEW-011", "source": "new_audit", "rootCauseTaskId": "TASK-12", "priority": "P1", "stillExists": true, "title": "tests/gemini.test.ts fails offline, runs live paid calls, and passes via catch block", "files": ["tests/gemini.test.ts"] },
+    { "id": "NEW-012", "source": "new_audit", "rootCauseTaskId": "TASK-13", "priority": "P2", "stillExists": true, "title": "Missing ESLint setup/script, unused @google/generative-ai SDK, and prod/dev audit advisories", "files": ["package.json", "package-lock.json"] },
+    { "id": "NEW-013", "source": "new_audit", "rootCauseTaskId": "TASK-13", "priority": "P2", "stillExists": true, "title": "Docs contradict implementation on models, pricing, QA checks, and test status", "files": ["README.md", ".env.example", "DECISIONS.md", "PROJECT-REPORT.md", "QA-REPORT.md", "TEST-RESULTS.md"] },
+    { "id": "NEW-014", "source": "new_audit", "rootCauseTaskId": "TASK-13", "priority": "P3", "stillExists": true, "title": "Upfront loading of 11 Google Fonts and unused FONT_PAIRS", "files": ["src/app/layout.tsx", "src/engine/design/tokens.ts"] },
+    { "id": "NEW-015", "source": "new_audit", "rootCauseTaskId": "TASK-13", "priority": "P3", "stillExists": true, "title": "Large static HTML dumps and ad-hoc PNG screenshots at repo root", "files": ["BrandScalers-Design-Library-292-looks.html", "Sample-page-*.html", "*.png"] },
+    { "id": "NEW-016", "source": "new_audit", "rootCauseTaskId": "TASK-04", "priority": "P0", "stillExists": true, "title": "Internal AI ledger, token counts, model IDs, and provider USD expenditure exposed to browser, UI, and exports", "files": ["src/app/api/generate/route.ts", "src/app/api/plan/route.ts", "src/app/page.tsx", "src/engine/schemas/website-document.ts", "src/components/export/ExportModal.tsx", "src/components/export/PublishModal.tsx"] }
+  ]
+}

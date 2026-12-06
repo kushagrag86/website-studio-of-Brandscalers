@@ -4,8 +4,14 @@ async function get(path) {
   return new Promise((resolve, reject) => {
     http.get(`http://localhost:3000${path}`, (res) => {
       let data = '';
-      res.on('data', (chunk) => data += chunk);
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
+      res.on('data', (chunk) => (data += chunk));
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(data) });
+        } catch {
+          resolve({ status: res.statusCode, headers: res.headers, body: data });
+        }
+      });
     }).on('error', reject);
   });
 }
@@ -13,23 +19,27 @@ async function get(path) {
 async function post(path, body) {
   return new Promise((resolve, reject) => {
     const payload = JSON.stringify(body);
-    const req = http.request(`http://localhost:3000${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(payload),
+    const req = http.request(
+      `http://localhost:3000${path}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+        },
       },
-    }, (res) => {
-      let data = '';
-      res.on('data', (chunk) => data += chunk);
-      res.on('end', () => {
-        try {
-          resolve({ status: res.statusCode, body: JSON.parse(data) });
-        } catch (e) {
-          resolve({ status: res.statusCode, body: data });
-        }
-      });
-    });
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          try {
+            resolve({ status: res.statusCode, body: JSON.parse(data) });
+          } catch {
+            resolve({ status: res.statusCode, body: data });
+          }
+        });
+      }
+    );
     req.on('error', reject);
     req.write(payload);
     req.end();
@@ -37,20 +47,19 @@ async function post(path, body) {
 }
 
 async function runSmokeTests() {
-  console.log('=== STARTING HTTP SMOKE TESTS ===\n');
+  console.log('=== STARTING PHASE 2 HTTP SMOKE TESTS ===\n');
 
   // Test 1: GET /
-  console.log('Test 1: GET / (Main Builder Application UI)');
+  console.log('Test 1: GET / (Application Entry & Auth Gate)');
   const resHome = await get('/');
   console.log(`Status: ${resHome.status}`);
   if (resHome.status !== 200) throw new Error(`GET / returned status ${resHome.status}`);
-  if (!resHome.body.includes('Website Studio 2.0')) throw new Error('Page does not contain expected header');
-  if (!resHome.body.includes('bs')) throw new Error('Page does not contain .bs styling container');
-  console.log('✓ GET / successfully returned interactive application with .bs styling.\n');
+  if (typeof resHome.body !== 'string' || !resHome.body.includes('Website Studio 2.0')) {
+    throw new Error('Page does not contain expected Website Studio 2.0 branding');
+  }
+  console.log('✓ GET / returned 200 with Website Studio 2.0 shell.\n');
 
-  // Test 2: POST /api/plan
-  console.log('Test 2: POST /api/plan (Brief planning route)');
-  const testBrief = {
+  const sampleBrief = {
     businessName: 'Highland Dental Care',
     businessType: 'Family Dental Practice',
     primaryGoal: 'enquiries',
@@ -58,29 +67,39 @@ async function runSmokeTests() {
     location: 'Inverness, Scotland',
     servicesOrProducts: [
       { id: '1', name: 'General Checkups', source: 'user' },
-      { id: '2', name: 'Emergency Tooth Relief', source: 'user' }
     ],
     preferredDesignDirection: 'local-service',
   };
-  const resPlan = await post('/api/plan', { profile: testBrief });
+
+  // Test 2: Unauthenticated POST /api/plan must return 401
+  console.log('Test 2: Unauthenticated POST /api/plan -> 401');
+  const resPlan = await post('/api/plan', { profile: sampleBrief });
   console.log(`Status: ${resPlan.status}`);
-  if (resPlan.status !== 200 || !resPlan.body.success) throw new Error('POST /api/plan failed');
-  console.log(`Plan generated: Family=${resPlan.body.plan.designFamily}, Preset=${resPlan.body.plan.preset}, Pages=${resPlan.body.plan.pages.length}`);
-  console.log('✓ POST /api/plan passed.\n');
+  if (resPlan.status !== 401) throw new Error(`Expected 401 on unauthenticated /api/plan, got ${resPlan.status}`);
+  console.log('✓ Unauthenticated POST /api/plan rejected with HTTP 401.\n');
 
-  // Test 3: POST /api/generate
-  console.log('Test 3: POST /api/generate (Full website generation route)');
-  const resGen = await post('/api/generate', { profile: testBrief });
+  // Test 3: Unauthenticated POST /api/generate must return 401
+  console.log('Test 3: Unauthenticated POST /api/generate -> 401');
+  const resGen = await post('/api/generate', { profile: sampleBrief });
   console.log(`Status: ${resGen.status}`);
-  if (resGen.status !== 200 || !resGen.body.success) throw new Error(`POST /api/generate failed: ${JSON.stringify(resGen.body)}`);
-  console.log(`Document ID: ${resGen.body.document.projectId}`);
-  console.log(`Pages generated: ${resGen.body.document.pages.map(p => p.slug).join(', ')}`);
-  console.log(`Actual credits charged: ${resGen.body.actualCredits} / 250 credits`);
-  console.log(`Is Mocked/Demo Mode: ${resGen.body.isMocked}`);
-  if (resGen.body.actualCredits > 250) throw new Error('Credits exceeded 250 hard cap!');
-  console.log('✓ POST /api/generate passed with valid schema and budget safety.\n');
+  if (resGen.status !== 401) throw new Error(`Expected 401 on unauthenticated /api/generate, got ${resGen.status}`);
+  console.log('✓ Unauthenticated POST /api/generate rejected with HTTP 401.\n');
 
-  console.log('=== ALL HTTP SMOKE TESTS PASSED! ===');
+  // Test 4: Unauthenticated GET /api/projects must return 401
+  console.log('Test 4: Unauthenticated GET /api/projects -> 401');
+  const resProjects = await get('/api/projects');
+  console.log(`Status: ${resProjects.status}`);
+  if (resProjects.status !== 401) throw new Error(`Expected 401 on unauthenticated /api/projects, got ${resProjects.status}`);
+  console.log('✓ Unauthenticated GET /api/projects rejected with HTTP 401.\n');
+
+  // Test 5: Unauthenticated GET /api/credits must return 401
+  console.log('Test 5: Unauthenticated GET /api/credits -> 401');
+  const resCredits = await get('/api/credits');
+  console.log(`Status: ${resCredits.status}`);
+  if (resCredits.status !== 401) throw new Error(`Expected 401 on unauthenticated /api/credits, got ${resCredits.status}`);
+  console.log('✓ Unauthenticated GET /api/credits rejected with HTTP 401.\n');
+
+  console.log('=== ALL PHASE 2 HTTP SMOKE TESTS PASSED! ===');
 }
 
 runSmokeTests().catch((err) => {

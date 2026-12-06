@@ -7,10 +7,32 @@ import { MinimalIntake, BusinessInference, Archetype } from '@/engine/schemas/in
 import { inferBusinessProfile } from '@/engine/inference/rules';
 import { getAdaptiveQuestionsForInference, QUESTION_CATALOG } from '@/engine/adaptive-questions/catalog';
 
+interface GeneratedPayload {
+  document: WebsiteDocument;
+  isMocked: boolean;
+  project?: {
+    id: string;
+    name: string;
+    slug: string;
+    activeDraftRevisionId: string | null;
+    publishedRevisionId: string | null;
+    status: 'draft' | 'published';
+  };
+  revision?: {
+    id: string;
+    versionNumber: number;
+    changeSource: string;
+    createdAt: string;
+    document: WebsiteDocument;
+  };
+}
+
 interface Props {
   isOpen: boolean;
+  projectId?: string | null;
+  expectedActiveRevisionId?: string | null;
   onClose: () => void;
-  onGenerated: (doc: WebsiteDocument, isMocked: boolean, credits: number) => void;
+  onGenerated: (payload: GeneratedPayload) => void;
 }
 
 const ARCHETYPE_DISPLAY_NAMES: Record<Archetype, string> = {
@@ -30,7 +52,13 @@ const ARCHETYPE_DISPLAY_NAMES: Record<Archetype, string> = {
   'mixed-other': '⚡ Multi-Discipline / Specialized Business',
 };
 
-export const IntakeModal: React.FC<Props> = ({ isOpen, onClose, onGenerated }) => {
+export const IntakeModal: React.FC<Props> = ({
+  isOpen,
+  projectId,
+  expectedActiveRevisionId,
+  onClose,
+  onGenerated,
+}) => {
   // 4 Steps: 1 (Minimal Intake), 2 (Archetype Inference), 3 (Adaptive Questions), 4 (Plan Review & Build)
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
@@ -196,15 +224,29 @@ export const IntakeModal: React.FC<Props> = ({ isOpen, onClose, onGenerated }) =
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile }),
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          profile,
+          ...(projectId
+            ? {
+                projectId,
+                ...(expectedActiveRevisionId ? { expectedActiveRevisionId } : {}),
+              }
+            : {}),
+        }),
       });
 
       const data = await res.json();
-      if (!data.success) {
+      if (!res.ok || !data.success) {
         throw new Error(data.error || 'Generation failed');
       }
 
-      onGenerated(data.document, data.isMocked, data.actualCredits);
+      onGenerated({
+        document: data.document,
+        isMocked: Boolean(data.isMocked),
+        project: data.project,
+        revision: data.revision,
+      });
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Failed to generate website');

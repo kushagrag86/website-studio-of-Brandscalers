@@ -13,7 +13,9 @@ if (fs.existsSync(envPath)) {
       if (eqIdx !== -1) {
         const key = trimmed.slice(0, eqIdx).trim();
         const val = trimmed.slice(eqIdx + 1).trim();
-        process.env[key] = val;
+        if (key !== 'NODE_ENV') {
+          process.env[key] = val;
+        }
       }
     }
   }

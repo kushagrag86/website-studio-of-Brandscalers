@@ -3,6 +3,8 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import { WebsiteRenderer } from '../src/engine/renderer/WebsiteRenderer';
 import { renderSection, COMPONENT_REGISTRY } from '../src/engine/renderer/registry';
+import { SiteHeader } from '../src/engine/renderer/components/SiteHeader';
+import { LocationHours } from '../src/engine/renderer/components/LocationHours';
 import clinicFixture from '../src/fixtures/demo-website-clinic.json';
 import editorialFixture from '../src/fixtures/demo-website-editorial.json';
 import creativeFixture from '../src/fixtures/demo-website-creative.json';
@@ -101,5 +103,57 @@ describe('Suite 3: Trusted Component Renderer & Multi-Page Navigation', () => {
     const html = renderToString(React.createElement(React.Fragment, null, node));
     expect(html).toContain('Render Error');
     expect(html).toContain('Unknown or unregistered component type');
+  });
+
+  it('renders canonical phone and email hrefs with a single tel:/mailto: prefix and rejects malformed/prefixed inputs', () => {
+    const headerHtml = renderToString(
+      React.createElement(SiteHeader, {
+        props: {
+          businessName: 'Brightline Dental',
+          navLinks: [{ label: 'Home', slug: 'home' }],
+          phone: '+44 161 820 9411',
+        },
+        activeSlug: 'home',
+        onNavigate: () => {},
+      })
+    );
+    expect(headerHtml).toContain('href="tel:+441618209411"');
+    expect(headerHtml).not.toContain('tel:tel:');
+
+    const locationHtml = renderToString(
+      React.createElement(LocationHours, {
+        props: {
+          heading: 'Visit Us',
+          address: '42 Main St',
+          phone: '+44 161 820 9411',
+          email: 'Reception@BrightlineDental.co.uk',
+          schedule: [{ days: 'Mon-Fri', hours: '9am - 5pm' }],
+          mapPlaceholderText: 'Map',
+        },
+      })
+    );
+    expect(locationHtml).toContain('href="tel:+441618209411"');
+    expect(locationHtml).toContain('href="mailto:reception@brightlinedental.co.uk"');
+    expect(locationHtml).not.toContain('tel:tel:');
+    expect(locationHtml).not.toContain('mailto:mailto:');
+
+    // Even if invalid or already-prefixed values bypass schema into component, unsafe href must not be emitted
+    const unsafeLocationHtml = renderToString(
+      React.createElement(LocationHours, {
+        props: {
+          heading: 'Visit Us',
+          address: '42 Main St',
+          phone: 'tel:+441618209411',
+          email: 'mailto:bad@example.com',
+          schedule: [{ days: 'Mon-Fri', hours: '9am - 5pm' }],
+          mapPlaceholderText: 'Map',
+        },
+      })
+    );
+    expect(unsafeLocationHtml).not.toContain('tel:tel:');
+    expect(unsafeLocationHtml).not.toContain('mailto:mailto:');
+    expect(unsafeLocationHtml).not.toContain('href="tel:');
+    expect(unsafeLocationHtml).not.toContain('href="mailto:');
+    expect(unsafeLocationHtml).toContain('href="https://maps.google.com/?q=42%20Main%20St"');
   });
 });
