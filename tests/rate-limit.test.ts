@@ -59,21 +59,34 @@ describe('Phase 2: Server-Side Rate Limiting & Abuse Prevention', () => {
     expect(otherUserDecision.remaining).toBe(4);
   });
 
-  it('uses trusted platform headers and stores only non-reversible HMAC digests of IPs', async () => {
-    const reqSpoofed = new NextRequest('http://localhost:3000/api/auth/login', {
+  it('ignores client-spoofed IP headers outside trusted platforms and hashes Vercel IPs with HMAC', async () => {
+    const reqSpoofedDirect = new NextRequest('http://localhost:3000/api/auth/login', {
       headers: {
         'x-forwarded-for': '198.51.100.99',
+        'cf-connecting-ip': '203.0.113.77',
         'x-vercel-forwarded-for': '203.0.113.10',
       },
     });
-    expect(extractTrustedClientIp(reqSpoofed)).toBe('203.0.113.10');
+    // Outside Vercel (or unconfigured proxy), all client-supplied forwarded headers must be ignored
+    expect(extractTrustedClientIp(reqSpoofedDirect)).toBe('unknown-client');
+
+    vi.stubEnv('VERCEL', '1');
+    // On Vercel Edge, ONLY x-vercel-forwarded-for is trusted; x-forwarded-for / cf-connecting-ip are ignored
+    expect(extractTrustedClientIp(reqSpoofedDirect)).toBe('203.0.113.10');
+
+    const reqSpoofedCfOnVercel = new NextRequest('http://localhost:3000/api/auth/login', {
+      headers: {
+        'cf-connecting-ip': '203.0.113.77',
+      },
+    });
+    expect(extractTrustedClientIp(reqSpoofedCfOnVercel)).toBe('unknown-client');
 
     const digest = hashClientIp('203.0.113.10');
     expect(digest).not.toContain('203.0.113.10');
     expect(digest.length).toBeGreaterThanOrEqual(16);
 
     for (let i = 0; i < 3; i += 1) {
-      await enforceIpRateLimit(reqSpoofed, 'auth_ip', 'login');
+      await enforceIpRateLimit(reqSpoofedDirect, 'auth_ip', 'login');
     }
     const reqCustom = new NextRequest('http://localhost:3000/api/auth/login', {
       headers: { 'x-vercel-forwarded-for': '203.0.113.10' },

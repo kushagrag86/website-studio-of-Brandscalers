@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { getServerEnv } from '@/lib/env';
 import {
-  applyCookieTargetToNextResponse,
   applyLocalSessionCookie,
-  createCookieTargetForResponse,
+  createRequestCookieContext,
   ensureVerifiedCustomerAccount,
   getSharedLocalMemoryAuthStore,
   getTrustedAppOrigin,
@@ -36,42 +35,50 @@ export async function GET(req: NextRequest) {
   );
 
   if (isSupabaseConfigured()) {
-    const cookieOut: { setCookies: Array<any>; headers: Record<string, string> } = {
-      setCookies: [],
-      headers: {},
-    };
-    const target = createCookieTargetForResponse(req, cookieOut);
-    const supabase = await createSupabaseServerClient(target);
+    const cookieContext = createRequestCookieContext(req);
+    try {
+      const supabase = await createSupabaseServerClient(cookieContext.target);
 
-    let verifiedUser: { id: string; email?: string | null; email_confirmed_at?: string | null; confirmed_at?: string | null } | null = null;
+      let verifiedUser: {
+        id: string;
+        email?: string | null;
+        email_confirmed_at?: string | null;
+        confirmed_at?: string | null;
+      } | null = null;
 
-    if (code) {
-      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-      if (!error && data.user) {
-        verifiedUser = data.user;
+      if (code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+        if (!error && data.user) {
+          verifiedUser = data.user;
+        }
+      } else if (tokenHash && type) {
+        const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+        if (!error && data.user) {
+          verifiedUser = data.user;
+        }
       }
-    } else if (tokenHash && type) {
-      const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
-      if (!error && data.user) {
-        verifiedUser = data.user;
+
+      if (!verifiedUser) {
+        return cookieContext.applyToResponse(
+          NextResponse.redirect(`${origin}/?authError=verification_failed`)
+        );
       }
+
+      await ensureVerifiedCustomerAccount(
+        {
+          id: verifiedUser.id,
+          email: verifiedUser.email ?? '',
+          emailVerified: Boolean(verifiedUser.email_confirmed_at || verifiedUser.confirmed_at),
+        },
+        cookieContext.target
+      );
+
+      return cookieContext.applyToResponse(NextResponse.redirect(`${origin}${nextPath}`));
+    } catch {
+      return cookieContext.applyToResponse(
+        NextResponse.redirect(`${origin}/?authError=verification_failed`)
+      );
     }
-
-    if (!verifiedUser) {
-      return NextResponse.redirect(`${origin}/?authError=verification_failed`);
-    }
-
-    await ensureVerifiedCustomerAccount(
-      {
-        id: verifiedUser.id,
-        email: verifiedUser.email ?? '',
-        emailVerified: Boolean(verifiedUser.email_confirmed_at || verifiedUser.confirmed_at),
-      },
-      target
-    );
-
-    const response = NextResponse.redirect(`${origin}${nextPath}`);
-    return applyCookieTargetToNextResponse(response, cookieOut);
   }
 
   const env = getServerEnv();

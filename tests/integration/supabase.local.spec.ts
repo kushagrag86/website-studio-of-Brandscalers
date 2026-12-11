@@ -1,8 +1,16 @@
 import crypto from 'crypto';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { NextRequest } from 'next/server';
 import clinicWebsite from '../../src/fixtures/demo-website-clinic.json';
 import clinicBusiness from '../../src/fixtures/demo-business-clinic.json';
+import { POST as loginRoute } from '../../src/app/api/auth/login/route';
+import { POST as logoutRoute } from '../../src/app/api/auth/logout/route';
+import { POST as resetPasswordRoute } from '../../src/app/api/auth/reset-password/route';
+import { GET as listProjectsRoute, POST as createProjectRoute } from '../../src/app/api/projects/route';
+import { GET as getProjectRoute } from '../../src/app/api/projects/[projectId]/route';
+import { POST as createRevisionRoute } from '../../src/app/api/projects/[projectId]/revisions/route';
+import { GET as creditsRoute } from '../../src/app/api/credits/route';
 
 const RUN_LIVE_LOCAL_SUPABASE = process.env.RUN_LOCAL_SUPABASE_TESTS === 'true';
 
@@ -359,6 +367,243 @@ describe.skipIf(!RUN_LIVE_LOCAL_SUPABASE)(
       const denied = rlResults.filter((r) => !r.error && r.data?.[0]?.allowed === false);
       expect(allowed).toHaveLength(5);
       expect(denied).toHaveLength(5);
+    });
+
+    it('reproduces/verifies live Next.js Route Handlers (login, cookies, projects, concurrent revisions, password reset & logout) against local Supabase SSR', async () => {
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', LOCAL_URL);
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', LOCAL_ANON_KEY);
+      vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', LOCAL_SERVICE_KEY);
+      vi.stubEnv('ENABLE_SUPABASE', 'true');
+
+      try {
+        // Login User A via real Next.js Route Handler
+        const loginRes = await loginRoute(
+          new NextRequest('http://127.0.0.1:3000/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: emailA, password }),
+          })
+        );
+        const loginBody = await loginRes.json();
+        expect(loginRes.status, `Login failed: ${JSON.stringify(loginBody)}`).toBe(200);
+        expect(loginBody.success).toBe(true);
+
+        const setCookies = loginRes.headers.getSetCookie();
+        expect(setCookies.length).toBeGreaterThan(0);
+        for (const c of setCookies) {
+          expect(c.toLowerCase()).toContain('httponly');
+          expect(c.toLowerCase()).toContain('samesite=lax');
+        }
+        const cookieHeaderA = setCookies.map((c) => c.split(';')[0]).join('; ');
+
+        // Login second independent session for User A (simulates pre-existing stolen session)
+        const loginRes2 = await loginRoute(
+          new NextRequest('http://127.0.0.1:3000/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: emailA, password }),
+          })
+        );
+        expect(loginRes2.status).toBe(200);
+        const oldSessionCookieA = loginRes2.headers
+          .getSetCookie()
+          .map((c) => c.split(';')[0])
+          .join('; ');
+
+        // Create project + concurrent revisions via Route Handlers
+        const createProjRes = await createProjectRoute(
+          new NextRequest('http://127.0.0.1:3000/api/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', cookie: cookieHeaderA },
+            body: JSON.stringify({
+              name: `Route Test ${runId}`,
+              businessProfile: clinicBusiness,
+              initialDocument: clinicWebsite,
+            }),
+          })
+        );
+        expect(createProjRes.status).toBe(201);
+        const projData = await createProjRes.json();
+        const projId = projData.project.id as string;
+        const v1Id = projData.activeRevision.id as string;
+
+        // Two concurrent optimistic saves referencing v1Id -> strictly 1 succeeds (201) and 1 conflicts (409)
+        const [r1, r2] = await Promise.all([
+          createRevisionRoute(
+            new NextRequest(`http://127.0.0.1:3000/api/projects/${projId}/revisions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', cookie: cookieHeaderA },
+              body: JSON.stringify({
+                document: { ...clinicWebsite, projectId: projId },
+                changeSource: 'manual_edit',
+                expectedActiveRevisionId: v1Id,
+              }),
+            }),
+            { params: Promise.resolve({ projectId: projId }) }
+          ),
+          createRevisionRoute(
+            new NextRequest(`http://127.0.0.1:3000/api/projects/${projId}/revisions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', cookie: cookieHeaderA },
+              body: JSON.stringify({
+                document: { ...clinicWebsite, projectId: projId },
+                changeSource: 'manual_edit',
+                expectedActiveRevisionId: v1Id,
+              }),
+            }),
+            { params: Promise.resolve({ projectId: projId }) }
+          ),
+        ]);
+        const statuses = [r1.status, r2.status].sort();
+        expect(statuses).toEqual([201, 409]);
+
+        // Unconditional concurrent saves serialize monotonically without duplicate version numbers
+        const uncond = await Promise.all([
+          createRevisionRoute(
+            new NextRequest(`http://127.0.0.1:3000/api/projects/${projId}/revisions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', cookie: cookieHeaderA },
+              body: JSON.stringify({
+                document: { ...clinicWebsite, projectId: projId },
+                changeSource: 'manual_edit',
+              }),
+            }),
+            { params: Promise.resolve({ projectId: projId }) }
+          ),
+          createRevisionRoute(
+            new NextRequest(`http://127.0.0.1:3000/api/projects/${projId}/revisions`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', cookie: cookieHeaderA },
+              body: JSON.stringify({
+                document: { ...clinicWebsite, projectId: projId },
+                changeSource: 'manual_edit',
+              }),
+            }),
+            { params: Promise.resolve({ projectId: projId }) }
+          ),
+        ]);
+        expect(uncond[0].status).toBe(201);
+        expect(uncond[1].status).toBe(201);
+        const versions = [
+          (await uncond[0].json()).revision.versionNumber,
+          (await uncond[1].json()).revision.versionNumber,
+        ].sort((a, b) => a - b);
+        expect(versions).toEqual([3, 4]);
+
+        // User A credits route
+        const creditsRes = await creditsRoute(
+          new NextRequest('http://127.0.0.1:3000/api/credits', {
+            headers: { cookie: cookieHeaderA },
+          })
+        );
+        expect(creditsRes.status).toBe(200);
+        expect((await creditsRes.json()).balance).toBe(1000);
+
+        // User B login and cross-tenant HTTP route checks
+        const loginB = await loginRoute(
+          new NextRequest('http://127.0.0.1:3000/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: emailB, password }),
+          })
+        );
+        expect(loginB.status).toBe(200);
+        const cookieHeaderB = loginB.headers
+          .getSetCookie()
+          .map((c) => c.split(';')[0])
+          .join('; ');
+
+        const crossListB = await listProjectsRoute(
+          new NextRequest('http://127.0.0.1:3000/api/projects', { headers: { cookie: cookieHeaderB } })
+        );
+        expect((await crossListB.json()).projects).toEqual([]);
+
+        const crossDetailB = await getProjectRoute(
+          new NextRequest(`http://127.0.0.1:3000/api/projects/${projId}`, {
+            headers: { cookie: cookieHeaderB },
+          }),
+          { params: Promise.resolve({ projectId: projId }) }
+        );
+        expect(crossDetailB.status).toBe(404);
+
+        // Password reset revokes User A's other pre-existing session cookie (oldSessionCookieA)
+        const resetRes = await resetPasswordRoute(
+          new NextRequest('http://127.0.0.1:3000/api/auth/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', cookie: cookieHeaderA },
+            body: JSON.stringify({ password: `${password}-New1!` }),
+          })
+        );
+        expect(resetRes.status).toBe(200);
+
+        const oldSessionAfterReset = await listProjectsRoute(
+          new NextRequest('http://127.0.0.1:3000/api/projects', {
+            headers: { cookie: oldSessionCookieA },
+          })
+        );
+        expect(oldSessionAfterReset.status).toBe(401);
+
+        // Logout invalidates active session cookieA immediately
+        const outRes = await logoutRoute(
+          new NextRequest('http://127.0.0.1:3000/api/auth/logout', {
+            method: 'POST',
+            headers: { cookie: cookieHeaderA },
+          })
+        );
+        expect(outRes.status).toBe(200);
+
+        const afterLogoutRes = await listProjectsRoute(
+          new NextRequest('http://127.0.0.1:3000/api/projects', {
+            headers: { cookie: cookieHeaderA },
+          })
+        );
+        expect(afterLogoutRes.status).toBe(401);
+
+        // Unverified account wrong-password login must return uniform 401 without account enumeration
+        const unverifiedEmail = `unconfirmed-${runId}@example.com`;
+        const unverifiedUser = await adminClient.auth.admin.createUser({
+          email: unverifiedEmail,
+          password,
+          email_confirm: false,
+        });
+        expect(unverifiedUser.error).toBeNull();
+        try {
+          const wrongPassUnverified = await loginRoute(
+            new NextRequest('http://127.0.0.1:3000/api/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: unverifiedEmail, password: 'WrongPassword1!' }),
+            })
+          );
+          expect(wrongPassUnverified.status).toBe(401);
+          expect((await wrongPassUnverified.json()).code).toBe('INVALID_CREDENTIALS');
+        } finally {
+          await adminClient.auth.admin.deleteUser(unverifiedUser.data.user!.id);
+        }
+
+        // Expired rate-limit buckets (>1h past expiry) are safely cleaned up by consume_rate_limit
+        const expiredKey = `expired-rl-${runId}`;
+        await adminClient.from('rate_limit_buckets').insert({
+          bucket_key: expiredKey,
+          window_started_at: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
+          request_count: 5,
+          expires_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+        });
+        const triggerKey = `trigger-clean-${runId}`;
+        rateLimitKeysToClean.push(triggerKey, expiredKey);
+        await adminClient.rpc('consume_rate_limit', {
+          p_bucket_key: triggerKey,
+          p_limit: 5,
+          p_window_seconds: 60,
+        });
+        const { data: leftoverExpired } = await adminClient
+          .from('rate_limit_buckets')
+          .select('bucket_key')
+          .eq('bucket_key', expiredKey);
+        expect(leftoverExpired).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
   }
 );

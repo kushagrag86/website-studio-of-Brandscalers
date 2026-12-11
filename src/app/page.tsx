@@ -84,35 +84,66 @@ export default function BuilderPage() {
     setTimeout(() => setToastMessage(null), 4000);
   }, []);
 
-  const loadProjectDetail = useCallback(async (projectId: string) => {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
-      credentials: 'same-origin',
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.error || 'Unable to load project.');
+  const handleSessionExpired = useCallback(() => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
     }
-
-    const loadedProject = data.project as WorkspaceProjectSummary;
-    const loadedRevision = (data.activeRevision as WorkspaceRevisionSummary | null) ?? null;
-    const loadedRevisions = (data.revisions as WorkspaceRevisionSummary[]) ?? [];
-
-    setActiveProject(loadedProject);
-    setActiveRevision(loadedRevision);
-    setRevisions(loadedRevisions);
-    activeProjectIdRef.current = loadedProject.id;
-    activeRevisionIdRef.current = loadedRevision?.id ?? loadedProject.activeDraftRevisionId ?? null;
-
-    if (loadedRevision?.document) {
-      setCurrentDoc(loadedRevision.document);
-      setActiveSlug(loadedRevision.document.pages[0]?.slug || 'home');
-      setSaveStatus('saved');
-    } else {
-      setCurrentDoc(null);
-      setSaveStatus('idle');
-    }
+    pendingSaveRef.current = null;
+    setUser(null);
+    setCredits(null);
+    setProjects([]);
+    setActiveProject(null);
+    setActiveRevision(null);
+    setRevisions([]);
+    setCurrentDoc(null);
+    activeProjectIdRef.current = null;
+    activeRevisionIdRef.current = null;
+    setSaveStatus('idle');
     setSaveError(null);
+    setIsIntakeOpen(false);
+    setIsEditorOpen(false);
+    setIsQaOpen(false);
+    setIsExportOpen(false);
+    setIsPublishOpen(false);
+    setAuthNotice('Your session has expired or was signed out. Please sign in again.');
   }, []);
+
+  const loadProjectDetail = useCallback(
+    async (projectId: string) => {
+      const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+        credentials: 'same-origin',
+      });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Unable to load project.');
+      }
+
+      const loadedProject = data.project as WorkspaceProjectSummary;
+      const loadedRevision = (data.activeRevision as WorkspaceRevisionSummary | null) ?? null;
+      const loadedRevisions = (data.revisions as WorkspaceRevisionSummary[]) ?? [];
+
+      setActiveProject(loadedProject);
+      setActiveRevision(loadedRevision);
+      setRevisions(loadedRevisions);
+      activeProjectIdRef.current = loadedProject.id;
+      activeRevisionIdRef.current = loadedRevision?.id ?? loadedProject.activeDraftRevisionId ?? null;
+
+      if (loadedRevision?.document) {
+        setCurrentDoc(loadedRevision.document);
+        setActiveSlug(loadedRevision.document.pages[0]?.slug || 'home');
+        setSaveStatus('saved');
+      } else {
+        setCurrentDoc(null);
+        setSaveStatus('idle');
+      }
+      setSaveError(null);
+    },
+    [handleSessionExpired]
+  );
 
   const loadWorkspaceData = useCallback(async () => {
     setLoadingProjects(true);
@@ -121,6 +152,11 @@ export default function BuilderPage() {
         fetch('/api/projects', { credentials: 'same-origin' }),
         fetch('/api/credits', { credentials: 'same-origin' }),
       ]);
+
+      if (projRes.status === 401 || creditsRes.status === 401) {
+        handleSessionExpired();
+        return;
+      }
 
       const projData = await projRes.json();
       const creditsData = await creditsRes.json();
@@ -150,7 +186,7 @@ export default function BuilderPage() {
     } finally {
       setLoadingProjects(false);
     }
-  }, [loadProjectDetail, showToast]);
+  }, [handleSessionExpired, loadProjectDetail, showToast]);
 
   const checkSessionAndBoot = useCallback(async () => {
     setSessionLoading(true);
@@ -217,6 +253,11 @@ export default function BuilderPage() {
           }
         );
 
+        if (res.status === 401) {
+          handleSessionExpired();
+          return;
+        }
+
         const data = await res.json();
         if (!res.ok || !data.success || !data.revision) {
           throw new Error(data.error || 'Failed to persist website draft.');
@@ -241,7 +282,7 @@ export default function BuilderPage() {
     } finally {
       savingLockRef.current = false;
     }
-  }, []);
+  }, [handleSessionExpired]);
 
   const scheduleDraftSave = useCallback(
     (nextDoc: WebsiteDocument, changeSource: 'manual_edit' | 'restore' = 'manual_edit') => {
@@ -294,6 +335,10 @@ export default function BuilderPage() {
         credentials: 'same-origin',
         body: JSON.stringify({ name: trimmed }),
       });
+      if (res.status === 401) {
+        handleSessionExpired();
+        return;
+      }
       const data = await res.json();
       if (!res.ok || !data.success || !data.project) {
         throw new Error(data.error || 'Unable to create project.');
@@ -917,6 +962,7 @@ export default function BuilderPage() {
         expectedActiveRevisionId={activeRevision?.id ?? null}
         onClose={() => setIsIntakeOpen(false)}
         onGenerated={handleDocumentGenerated}
+        onSessionExpired={handleSessionExpired}
       />
 
       {currentDoc && (

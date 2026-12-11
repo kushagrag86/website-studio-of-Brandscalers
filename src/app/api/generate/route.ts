@@ -4,11 +4,10 @@ import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
 import { generateWebsiteFromProfile } from '@/engine/generation/pipeline';
 import { OverBudgetError } from '@/engine/generation/budget';
 import { WebsiteDocument } from '@/engine/schemas/website-document';
-import { requireAuthenticatedUser } from '@/lib/auth';
+import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
 import { enforceUserRateLimit } from '@/lib/rate-limit';
-import { parseCookieHeader } from '@/lib/supabase/server';
 
 const GenerateRequestSchema = z
   .object({
@@ -32,15 +31,13 @@ function sanitizeDocumentForCustomer(doc: WebsiteDocument): WebsiteDocument {
 }
 
 export async function POST(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
-    const user = await requireAuthenticatedUser(req);
+    const { user } = await authenticateRequest(req, cookieContext);
     await enforceUserRateLimit(user.id, 'ai_build');
 
     const body = await parseBoundedJson(req, GenerateRequestSchema);
-    const cookieTarget = {
-      getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
-    };
-    const repo = await getWorkspaceRepository(cookieTarget);
+    const repo = await getWorkspaceRepository(cookieContext.target);
 
     if (body.projectId) {
       const existing = await repo.getProjectDetail(user.id, body.projectId);
@@ -75,26 +72,30 @@ export async function POST(req: NextRequest) {
 
     const updatedDetail = await repo.getProjectDetail(user.id, targetProject.id);
 
-    return apiSuccess({
-      project: updatedDetail?.project ?? targetProject,
-      revision: savedRevision,
-      document: savedRevision.document,
-      plan: result.plan,
-      isMocked: result.isMocked,
-      warnings: result.warnings,
-    });
+    return cookieContext.applyToResponse(
+      apiSuccess({
+        project: updatedDetail?.project ?? targetProject,
+        revision: savedRevision,
+        document: savedRevision.document,
+        plan: result.plan,
+        isMocked: result.isMocked,
+        warnings: result.warnings,
+      })
+    );
   } catch (err: unknown) {
     if (err instanceof OverBudgetError) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Generation exceeded internal safety bounds.',
-          code: err.code,
-        },
-        { status: 402 }
+      return cookieContext.applyToResponse(
+        NextResponse.json(
+          {
+            success: false,
+            error: 'Generation exceeded internal safety bounds.',
+            code: err.code,
+          },
+          { status: 402 }
+        )
       );
     }
 
-    return apiError(err, { route: '/api/generate' });
+    return apiError(err, { route: '/api/generate', cookieContext });
   }
 }

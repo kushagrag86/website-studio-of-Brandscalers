@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 
 export const MAX_JSON_BODY_BYTES = 64 * 1024; // 64 KB
+const HTTP_REQUEST_ERROR_SYMBOL = Symbol.for('website_studio.HttpRequestError');
 
 export class HttpRequestError extends Error {
+  readonly [HTTP_REQUEST_ERROR_SYMBOL] = true as const;
+
   constructor(
     public readonly status: number,
     public readonly code: string,
@@ -14,7 +17,22 @@ export class HttpRequestError extends Error {
   ) {
     super(safeMessage);
     this.name = 'HttpRequestError';
+    Object.setPrototypeOf(this, new.target.prototype);
   }
+}
+
+export function isHttpRequestError(err: unknown): err is HttpRequestError {
+  if (err instanceof HttpRequestError) {
+    return true;
+  }
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as Record<symbol, unknown>)[HTTP_REQUEST_ERROR_SYMBOL] === true &&
+    typeof (err as HttpRequestError).status === 'number' &&
+    typeof (err as HttpRequestError).code === 'string' &&
+    typeof (err as HttpRequestError).safeMessage === 'string'
+  );
 }
 
 export class PayloadTooLargeError extends HttpRequestError {
@@ -155,15 +173,22 @@ export function apiSuccess<T extends Record<string, unknown>>(payload: T, status
   return NextResponse.json({ success: true, ...payload }, { status });
 }
 
+export interface ResponseCookieApplier {
+  applyToResponse: (response: NextResponse) => NextResponse;
+}
+
 /**
  * Centralized sanitized error responder. Prevents stack traces, paths, secrets, and raw provider/DB errors from leaking.
+ * Also propagates any refreshed/rotated request cookies when a cookieContext is supplied.
  */
 export function apiError(
   err: unknown,
-  context: { route?: string; requestId?: string } = {}
+  context: { route?: string; requestId?: string; cookieContext?: ResponseCookieApplier } = {}
 ): NextResponse {
-  if (err instanceof HttpRequestError) {
-    return NextResponse.json(
+  let response: NextResponse;
+
+  if (isHttpRequestError(err)) {
+    response = NextResponse.json(
       {
         success: false,
         code: err.code,
@@ -176,11 +201,9 @@ export function apiError(
         ...(err.headers ? { headers: err.headers } : {}),
       }
     );
-  }
-
-  if (err instanceof z.ZodError) {
+  } else if (err instanceof z.ZodError) {
     const validationErr = new RequestValidationError(err.issues);
-    return NextResponse.json(
+    response = NextResponse.json(
       {
         success: false,
         code: validationErr.code,
@@ -189,23 +212,25 @@ export function apiError(
       },
       { status: 400 }
     );
+  } else {
+    const rawMessage = err instanceof Error ? err.message : String(err);
+    const errorName = err instanceof Error ? err.name : 'UnknownError';
+    console.error('[API Error]', {
+      route: context.route || 'unknown',
+      requestId: context.requestId,
+      errorName,
+      message: redactSensitiveText(rawMessage),
+    });
+
+    response = NextResponse.json(
+      {
+        success: false,
+        code: 'INTERNAL_ERROR',
+        error: 'An unexpected server error occurred. Please try again later.',
+      },
+      { status: 500 }
+    );
   }
 
-  const rawMessage = err instanceof Error ? err.message : String(err);
-  const errorName = err instanceof Error ? err.name : 'UnknownError';
-  console.error('[API Error]', {
-    route: context.route || 'unknown',
-    requestId: context.requestId,
-    errorName,
-    message: redactSensitiveText(rawMessage),
-  });
-
-  return NextResponse.json(
-    {
-      success: false,
-      code: 'INTERNAL_ERROR',
-      error: 'An unexpected server error occurred. Please try again later.',
-    },
-    { status: 500 }
-  );
+  return context.cookieContext ? context.cookieContext.applyToResponse(response) : response;
 }

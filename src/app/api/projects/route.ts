@@ -2,11 +2,10 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
 import { WebsiteDocumentSchema } from '@/engine/schemas/website-document';
-import { requireAuthenticatedUser } from '@/lib/auth';
+import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
 import { enforceUserRateLimit } from '@/lib/rate-limit';
-import { parseCookieHeader } from '@/lib/supabase/server';
 
 const CreateProjectBodySchema = z
   .object({
@@ -26,30 +25,28 @@ const CreateProjectBodySchema = z
   .strict();
 
 export async function GET(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
-    const user = await requireAuthenticatedUser(req);
+    const { user } = await authenticateRequest(req, cookieContext);
     await enforceUserRateLimit(user.id, 'project_read');
 
-    const repo = await getWorkspaceRepository({
-      getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
-    });
+    const repo = await getWorkspaceRepository(cookieContext.target);
     const projects = await repo.listProjects(user.id);
 
-    return apiSuccess({ projects });
+    return cookieContext.applyToResponse(apiSuccess({ projects }));
   } catch (err) {
-    return apiError(err, { route: '/api/projects' });
+    return apiError(err, { route: '/api/projects', cookieContext });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
-    const user = await requireAuthenticatedUser(req);
+    const { user } = await authenticateRequest(req, cookieContext);
     await enforceUserRateLimit(user.id, 'project_write');
 
     const body = await parseBoundedJson(req, CreateProjectBodySchema);
-    const repo = await getWorkspaceRepository({
-      getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
-    });
+    const repo = await getWorkspaceRepository(cookieContext.target);
 
     const project = await repo.createProject({
       userId: user.id,
@@ -78,14 +75,16 @@ export async function POST(req: NextRequest) {
 
     const detail = await repo.getProjectDetail(user.id, project.id);
 
-    return apiSuccess(
-      {
-        project: detail?.project ?? project,
-        activeRevision: detail?.activeRevision ?? activeRevision,
-      },
-      201
+    return cookieContext.applyToResponse(
+      apiSuccess(
+        {
+          project: detail?.project ?? project,
+          activeRevision: detail?.activeRevision ?? activeRevision,
+        },
+        201
+      )
     );
   } catch (err) {
-    return apiError(err, { route: '/api/projects' });
+    return apiError(err, { route: '/api/projects', cookieContext });
   }
 }

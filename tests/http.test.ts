@@ -168,4 +168,21 @@ describe('Phase 1: Safe HTTP Request Utilities & Route Hardening', () => {
     const body400 = await res400.json();
     expect(body400.code).toBe('MALFORMED_JSON');
   });
+
+  it('preserves status codes for HttpRequestError instances across module/chunk realms', async () => {
+    const crossChunkErr = Object.assign(new Error('Authentication is required.'), {
+      status: 401,
+      code: 'UNAUTHORIZED',
+      safeMessage: 'Authentication is required.',
+      [Symbol.for('website_studio.HttpRequestError')]: true,
+    });
+    const res = apiError(crossChunkErr, { route: '/api/projects' });
+    expect(res.status).toBe(401);
+    const json = await res.json();
+    expect(json).toEqual({
+      success: false,
+      code: 'UNAUTHORIZED',
+      error: 'Authentication is required.',
+    });
+  });
 });

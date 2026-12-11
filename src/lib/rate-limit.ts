@@ -80,6 +80,14 @@ export class LocalMemoryRateLimitStore implements RateLimitStore {
     bucket.count += 1;
     this.buckets.set(bucketKey, bucket);
 
+    if (this.buckets.size > 1000) {
+      for (const [key, entry] of this.buckets.entries()) {
+        if (entry.windowStartMs + windowMs <= nowMs) {
+          this.buckets.delete(key);
+        }
+      }
+    }
+
     return {
       allowed: true,
       limit: policy.limit,
@@ -125,10 +133,19 @@ class PostgresRateLimitStore implements RateLimitStore {
   }
 }
 
-const sharedLocalRateLimitStore = new LocalMemoryRateLimitStore();
+const globalForRateLimit = globalThis as typeof globalThis & {
+  __wsLocalRateLimitStore?: LocalMemoryRateLimitStore;
+  __wsEphemeralRateLimitSalt?: string;
+};
+
+const sharedLocalRateLimitStore =
+  globalForRateLimit.__wsLocalRateLimitStore ??
+  (globalForRateLimit.__wsLocalRateLimitStore = new LocalMemoryRateLimitStore());
 const postgresRateLimitStore = new PostgresRateLimitStore();
 let injectedTestRateLimitStore: RateLimitStore | null = null;
-const ephemeralProcessSecret = crypto.randomBytes(32).toString('hex');
+const ephemeralProcessSecret =
+  globalForRateLimit.__wsEphemeralRateLimitSalt ??
+  (globalForRateLimit.__wsEphemeralRateLimitSalt = crypto.randomBytes(32).toString('hex'));
 
 export function setTestRateLimitStore(store: RateLimitStore | null): void {
   if (process.env.NODE_ENV === 'production') {
@@ -171,23 +188,27 @@ function getRateLimitStore(): RateLimitStore {
 }
 
 /**
- * Extracts a client IP address using trusted platform headers rather than arbitrary spoofable client headers.
+ * Extracts a client IP address strictly from platform-verified headers rather than client-spoofable headers.
+ * Outside Vercel Edge, headers are ignored unless TRUSTED_PROXY_IP_HEADER is explicitly configured.
  */
 export function extractTrustedClientIp(req: Request | NextRequest): string {
-  // Vercel sets x-vercel-forwarded-for reliably at the edge.
-  const vercelForwarded = req.headers.get('x-vercel-forwarded-for');
-  if (vercelForwarded) {
-    const first = vercelForwarded.split(',')[0]?.trim();
-    if (first) return first;
+  const env = getServerEnv();
+
+  if (process.env.VERCEL === '1') {
+    const vercelForwarded = req.headers.get('x-vercel-forwarded-for');
+    if (vercelForwarded) {
+      const first = vercelForwarded.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = req.headers.get('x-real-ip')?.trim();
+    if (realIp) return realIp;
+  } else if (env.TRUSTED_PROXY_IP_HEADER) {
+    const headerVal = req.headers.get(env.TRUSTED_PROXY_IP_HEADER);
+    if (headerVal) {
+      const first = headerVal.split(',')[0]?.trim();
+      if (first) return first;
+    }
   }
-
-  // Cloudflare sets cf-connecting-ip reliably when proxying.
-  const cfConnecting = req.headers.get('cf-connecting-ip')?.trim();
-  if (cfConnecting) return cfConnecting;
-
-  // x-real-ip is set by standard reverse proxies; ignore multi-hop unverified x-forwarded-for unless Vercel set it.
-  const realIp = req.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
 
   return 'unknown-client';
 }

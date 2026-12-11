@@ -16,12 +16,13 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
   const migrations = readAllMigrations();
   const combinedSql = migrations.map((m) => m.sql).join('\n\n');
 
-  it('orders versioned SQL migrations sequentially across 4 focused files', () => {
+  it('orders versioned SQL migrations sequentially across 5 focused files', () => {
     expect(migrations.map((m) => m.file)).toEqual([
       '202612070001_projects_and_revisions.sql',
       '202612070002_credits_and_transactions.sql',
       '202612070003_rls_and_grants.sql',
       '202612070004_rate_limits.sql',
+      '202612070005_audit_hardening.sql',
     ]);
   });
 
@@ -51,6 +52,7 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
 
     expect(securityDefinerBlocks).toBeGreaterThanOrEqual(6);
     expect(fixedSearchPathCount).toBeGreaterThanOrEqual(securityDefinerBlocks);
+    expect(combinedSql).toContain('expires_at');
 
     // Privileged credit and rate-limit RPCs must never be executable by anon or authenticated clients
     const serverOnlyRpcs = [

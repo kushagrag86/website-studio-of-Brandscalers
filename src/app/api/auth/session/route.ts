@@ -1,17 +1,24 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getServerEnv } from '@/lib/env';
-import { apiError, apiSuccess } from '@/lib/http';
-import { ensureVerifiedCustomerAccount, requireAuthenticatedUser } from '@/lib/auth';
+import { apiError } from '@/lib/http';
+import {
+  createRequestCookieContext,
+  ensureVerifiedCustomerAccount,
+  requireAuthenticatedUser,
+} from '@/lib/auth';
 import { getWorkspaceRepository, isLocalMemoryPersistenceAuthorized } from '@/lib/persistence';
-import { isSupabaseConfigured, parseCookieHeader } from '@/lib/supabase/server';
+import { isSupabaseConfigured } from '@/lib/supabase/server';
 
 export async function GET(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
     const env = getServerEnv();
-    const authConfigured = isSupabaseConfigured() || (env.NODE_ENV !== 'production' && isLocalMemoryPersistenceAuthorized());
+    const authConfigured =
+      isSupabaseConfigured() || (env.NODE_ENV !== 'production' && isLocalMemoryPersistenceAuthorized());
 
     if (!authConfigured) {
-      return apiSuccess({
+      return NextResponse.json({
+        success: true,
         authenticated: false,
         authConfigured: false,
         user: null,
@@ -21,34 +28,36 @@ export async function GET(req: NextRequest) {
 
     let user;
     try {
-      user = await requireAuthenticatedUser(req);
+      user = await requireAuthenticatedUser(req, cookieContext.target);
     } catch (err: any) {
       if (err?.status === 401 || err?.status === 403) {
-        return apiSuccess({
-          authenticated: false,
-          authConfigured: true,
-          user: null,
-          credits: null,
-        });
+        return cookieContext.applyToResponse(
+          NextResponse.json({
+            success: true,
+            authenticated: false,
+            authConfigured: true,
+            user: null,
+            credits: null,
+          })
+        );
       }
       throw err;
     }
 
-    const target = {
-      getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
-    };
-
-    await ensureVerifiedCustomerAccount(user, target);
-    const repo = await getWorkspaceRepository(target);
+    await ensureVerifiedCustomerAccount(user, cookieContext.target);
+    const repo = await getWorkspaceRepository(cookieContext.target);
     const creditSummary = await repo.getCreditSummary(user.id);
 
-    return apiSuccess({
-      authenticated: true,
-      authConfigured: true,
-      user,
-      credits: creditSummary.account?.balance ?? 0,
-    });
+    return cookieContext.applyToResponse(
+      NextResponse.json({
+        success: true,
+        authenticated: true,
+        authConfigured: true,
+        user,
+        credits: creditSummary.account?.balance ?? 0,
+      })
+    );
   } catch (err) {
-    return apiError(err, { route: '/api/auth/session' });
+    return apiError(err, { route: '/api/auth/session', cookieContext });
   }
 }

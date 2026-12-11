@@ -104,6 +104,11 @@ export const ServerEnvSchema = z
 
     // Server-side HMAC salt for privacy-preserving IP rate limiting
     RATE_LIMIT_HASH_SECRET: optionalNonEmptyString,
+
+    // Optional explicit trusted reverse-proxy header when not running behind Vercel Edge
+    TRUSTED_PROXY_IP_HEADER: z
+      .enum(['x-vercel-forwarded-for', 'cf-connecting-ip', 'x-real-ip'])
+      .optional(),
   })
   .superRefine((env, ctx) => {
     const hasAnySupabaseVar = Boolean(
@@ -193,6 +198,14 @@ export const ServerEnvSchema = z
           code: z.ZodIssueCode.custom,
           path: ['UPSTASH_REDIS_REST_URL'],
           message: 'HTTPS is required for Upstash Redis URL in production',
+        });
+      }
+
+      if (hasAnySupabaseVar && !env.SUPABASE_SERVICE_ROLE_KEY) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SUPABASE_SERVICE_ROLE_KEY'],
+          message: 'Service-role key is required in production whenever Supabase is configured',
         });
       }
 

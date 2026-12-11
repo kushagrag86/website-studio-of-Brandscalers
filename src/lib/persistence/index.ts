@@ -14,7 +14,13 @@ export type { WorkspaceRepository } from './repository';
 export { LocalMemoryWorkspaceStore } from './local-memory-store';
 export { SupabaseWorkspaceStore } from './supabase-store';
 
-const sharedLocalMemoryStore = new LocalMemoryWorkspaceStore();
+const globalForLocalWorkspace = globalThis as typeof globalThis & {
+  __wsLocalWorkspaceStore?: LocalMemoryWorkspaceStore;
+};
+
+const sharedLocalMemoryStore =
+  globalForLocalWorkspace.__wsLocalWorkspaceStore ??
+  (globalForLocalWorkspace.__wsLocalWorkspaceStore = new LocalMemoryWorkspaceStore());
 let injectedTestRepository: WorkspaceRepository | null = null;
 
 export function isLocalMemoryPersistenceAuthorized(): boolean {

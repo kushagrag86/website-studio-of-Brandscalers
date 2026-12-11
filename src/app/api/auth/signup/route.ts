@@ -4,8 +4,7 @@ import { getServerEnv } from '@/lib/env';
 import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { validateEmailAddress } from '@/lib/url-safety';
 import {
-  applyCookieTargetToNextResponse,
-  createCookieTargetForResponse,
+  createRequestCookieContext,
   ensureVerifiedCustomerAccount,
   getSharedLocalMemoryAuthStore,
   getTrustedAppOrigin,
@@ -22,6 +21,7 @@ const SignupSchema = z
   .strict();
 
 export async function POST(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
     await enforceIpRateLimit(req, 'auth_ip', 'signup');
 
@@ -35,12 +35,7 @@ export async function POST(req: NextRequest) {
     const origin = getTrustedAppOrigin(req);
 
     if (isSupabaseConfigured()) {
-      const cookieOut: { setCookies: Array<any>; headers: Record<string, string> } = {
-        setCookies: [],
-        headers: {},
-      };
-      const target = createCookieTargetForResponse(req, cookieOut);
-      const supabase = await createSupabaseServerClient(target);
+      const supabase = await createSupabaseServerClient(cookieContext.target);
 
       const { data, error } = await supabase.auth.signUp({
         email: normalizedEmail,
@@ -58,11 +53,12 @@ export async function POST(req: NextRequest) {
             'Too many authentication attempts. Please try again later.'
           );
         }
-        // Generic response prevents account enumeration
-        return apiSuccess({
-          requiresEmailConfirmation: true,
-          message: 'If this email can be registered, a verification link has been sent to your inbox.',
-        });
+        return cookieContext.applyToResponse(
+          apiSuccess({
+            requiresEmailConfirmation: true,
+            message: 'If this email can be registered, a verification link has been sent to your inbox.',
+          })
+        );
       }
 
       const requiresConfirmation = !data.session;
@@ -73,20 +69,23 @@ export async function POST(req: NextRequest) {
             email: data.user.email ?? normalizedEmail,
             emailVerified: true,
           },
-          target
+          cookieContext.target
         );
-        const response = NextResponse.json({
-          success: true,
-          requiresEmailConfirmation: false,
-          message: 'Account created and signed in.',
-        });
-        return applyCookieTargetToNextResponse(response, cookieOut);
+        return cookieContext.applyToResponse(
+          NextResponse.json({
+            success: true,
+            requiresEmailConfirmation: false,
+            message: 'Account created and signed in.',
+          })
+        );
       }
 
-      return apiSuccess({
-        requiresEmailConfirmation: true,
-        message: 'If this email can be registered, a verification link has been sent to your inbox.',
-      });
+      return cookieContext.applyToResponse(
+        apiSuccess({
+          requiresEmailConfirmation: true,
+          message: 'If this email can be registered, a verification link has been sent to your inbox.',
+        })
+      );
     }
 
     const env = getServerEnv();
@@ -109,6 +108,6 @@ export async function POST(req: NextRequest) {
 
     throw new HttpRequestError(503, 'AUTH_UNAVAILABLE', 'Authentication service is unavailable.');
   } catch (err) {
-    return apiError(err, { route: '/api/auth/signup' });
+    return apiError(err, { route: '/api/auth/signup', cookieContext });
   }
 }

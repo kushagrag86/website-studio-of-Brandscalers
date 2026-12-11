@@ -4,7 +4,7 @@ import { getServerEnv } from '@/lib/env';
 import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { validateEmailAddress } from '@/lib/url-safety';
 import {
-  createCookieTargetForResponse,
+  createRequestCookieContext,
   getSharedLocalMemoryAuthStore,
   getTrustedAppOrigin,
 } from '@/lib/auth';
@@ -19,6 +19,7 @@ const ForgotPasswordSchema = z
   .strict();
 
 export async function POST(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
     await enforceIpRateLimit(req, 'auth_ip', 'forgot_password');
 
@@ -35,15 +36,13 @@ export async function POST(req: NextRequest) {
     const origin = getTrustedAppOrigin(req);
 
     if (isSupabaseConfigured()) {
-      const cookieOut = { setCookies: [], headers: {} };
-      const target = createCookieTargetForResponse(req, cookieOut);
-      const supabase = await createSupabaseServerClient(target);
+      const supabase = await createSupabaseServerClient(cookieContext.target);
 
       await supabase.auth.resetPasswordForEmail(normalizedEmail, {
         redirectTo: `${origin}/auth/callback?next=/reset-password`,
       });
 
-      return apiSuccess({ message: genericMessage });
+      return cookieContext.applyToResponse(apiSuccess({ message: genericMessage }));
     }
 
     const env = getServerEnv();
@@ -63,6 +62,6 @@ export async function POST(req: NextRequest) {
 
     throw new HttpRequestError(503, 'AUTH_UNAVAILABLE', 'Authentication service is unavailable.');
   } catch (err) {
-    return apiError(err, { route: '/api/auth/forgot-password' });
+    return apiError(err, { route: '/api/auth/forgot-password', cookieContext });
   }
 }

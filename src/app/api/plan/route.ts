@@ -4,7 +4,7 @@ import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
 import { GeminiProvider } from '@/engine/generation/gemini-provider';
 import { FixtureProvider } from '@/engine/generation/fixture-provider';
 import { UsageLedger } from '@/engine/generation/budget';
-import { requireAuthenticatedUser } from '@/lib/auth';
+import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, parseBoundedJson } from '@/lib/http';
 import { enforceUserRateLimit } from '@/lib/rate-limit';
 
@@ -14,8 +14,9 @@ const PlanRequestSchema = z.union([
 ]);
 
 export async function POST(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
-    const user = await requireAuthenticatedUser(req);
+    const { user } = await authenticateRequest(req, cookieContext);
     await enforceUserRateLimit(user.id, 'ai_plan');
 
     const body = await parseBoundedJson(req, PlanRequestSchema);
@@ -27,11 +28,13 @@ export async function POST(req: NextRequest) {
 
     const plan = await provider.generatePlan(profile, ledger);
 
-    return apiSuccess({
-      plan,
-      isMocked: !gemini.isAvailable,
-    });
+    return cookieContext.applyToResponse(
+      apiSuccess({
+        plan,
+        isMocked: !gemini.isAvailable,
+      })
+    );
   } catch (err: unknown) {
-    return apiError(err, { route: '/api/plan' });
+    return apiError(err, { route: '/api/plan', cookieContext });
   }
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import clinicBusiness from '../src/fixtures/demo-business-clinic.json';
 import clinicWebsite from '../src/fixtures/demo-website-clinic.json';
@@ -7,7 +7,8 @@ import {
   LOCAL_SESSION_COOKIE_NAME,
   setTestAuthVerifier,
 } from '../src/lib/auth';
-import { getSharedLocalMemoryWorkspaceStore } from '../src/lib/persistence';
+import { getSharedLocalMemoryWorkspaceStore, setTestWorkspaceRepository } from '../src/lib/persistence';
+import * as supabaseServer from '../src/lib/supabase/server';
 import { getSharedLocalRateLimitStore, setTestRateLimitStore } from '../src/lib/rate-limit';
 import { POST as planRoute } from '../src/app/api/plan/route';
 import { POST as generateRoute } from '../src/app/api/generate/route';
@@ -41,7 +42,9 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
     repo.clear();
     rlStore.clear();
     setTestAuthVerifier(null);
+    setTestWorkspaceRepository(null);
     setTestRateLimitStore(null);
+    vi.restoreAllMocks();
 
     const a = await authStore.signup('usera@example.com', 'PasswordA123!', {
       autoConfirmForTest: true,
@@ -52,6 +55,14 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
 
     cookieA = `${LOCAL_SESSION_COOKIE_NAME}=${encodeURIComponent(authStore.createTestSessionForUser(a.userId))}`;
     cookieB = `${LOCAL_SESSION_COOKIE_NAME}=${encodeURIComponent(authStore.createTestSessionForUser(b.userId))}`;
+  });
+
+  afterEach(() => {
+    setTestAuthVerifier(null);
+    setTestWorkspaceRepository(null);
+    setTestRateLimitStore(null);
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('rejects all unauthenticated requests with 401 and never invokes Gemini generation', async () => {
@@ -223,5 +234,136 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
       jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness }, cookieB)
     );
     expect(userBOk.status).toBe(200);
+  });
+
+  it('propagates refreshed Supabase HttpOnly cookies on 404, 409, 429, failed DB (503), and unexpected 500 errors', async () => {
+    const authUserId = '11111111-1111-4111-8111-111111111111';
+    vi.spyOn(supabaseServer, 'isSupabaseConfigured').mockReturnValue(true);
+    vi.spyOn(supabaseServer, 'createSupabaseServerClient').mockImplementation(async (target) => {
+      return {
+        auth: {
+          getUser: async () => {
+            target?.setCookie?.('sb-project-auth-token', 'refreshed-jwt-token', {
+              path: '/',
+              sameSite: 'lax',
+              httpOnly: true,
+              secure: false,
+            });
+            return {
+              data: {
+                user: {
+                  id: authUserId,
+                  email: 'refresh@example.com',
+                  email_confirmed_at: '2026-01-01T00:00:00Z',
+                },
+              },
+              error: null,
+            };
+          },
+        },
+      } as any;
+    });
+
+    const expectRefreshedCookiesOnResponse = (res: Response) => {
+      const setCookies = res.headers.getSetCookie();
+      expect(setCookies.some((c) => c.includes('sb-project-auth-token=refreshed-jwt-token'))).toBe(true);
+      expect(setCookies.every((c) => c.toLowerCase().includes('httponly'))).toBe(true);
+      expect(res.headers.get('cache-control')).toBe(
+        'private, no-cache, no-store, must-revalidate, max-age=0'
+      );
+    };
+
+    // 1. Cookie refresh followed by 404 PROJECT_NOT_FOUND
+    const baseRepo = getSharedLocalMemoryWorkspaceStore();
+    await baseRepo.provisionInitialCredits(authUserId);
+    setTestWorkspaceRepository(baseRepo);
+
+    const notFoundRes = await getProjectRoute(
+      new NextRequest('http://localhost:3000/api/projects/99999999-9999-4999-8999-999999999999'),
+      { params: Promise.resolve({ projectId: '99999999-9999-4999-8999-999999999999' }) }
+    );
+    expect(notFoundRes.status).toBe(404);
+    expectRefreshedCookiesOnResponse(notFoundRes);
+
+    // 2. Cookie refresh followed by 409 REVISION_CONFLICT
+    const project = await baseRepo.createProject({ userId: authUserId, name: 'Refresh Conflict Test' });
+    const rev1 = await baseRepo.createRevision({
+      userId: authUserId,
+      projectId: project.id,
+      document: { ...clinicWebsite, projectId: project.id } as any,
+      changeSource: 'manual_edit',
+    });
+    await baseRepo.createRevision({
+      userId: authUserId,
+      projectId: project.id,
+      document: { ...clinicWebsite, projectId: project.id } as any,
+      changeSource: 'manual_edit',
+      expectedActiveRevisionId: rev1.id,
+    });
+
+    const conflictRes = await createRevisionRoute(
+      jsonReq(`http://localhost:3000/api/projects/${project.id}/revisions`, {
+        document: { ...clinicWebsite, projectId: project.id },
+        changeSource: 'manual_edit',
+        expectedActiveRevisionId: rev1.id, // Stale revision triggers 409
+      }),
+      { params: Promise.resolve({ projectId: project.id }) }
+    );
+    expect(conflictRes.status).toBe(409);
+    expectRefreshedCookiesOnResponse(conflictRes);
+
+    // 3. Cookie refresh followed by failed database operation (503)
+    const failingDbRepo = {
+      ...baseRepo,
+      listProjects: async () => {
+        const { HttpRequestError } = await import('../src/lib/http');
+        throw new HttpRequestError(503, 'PERSISTENCE_UNAVAILABLE', 'Database unreachable.');
+      },
+      getCreditSummary: async () => {
+        const { HttpRequestError } = await import('../src/lib/http');
+        throw new HttpRequestError(503, 'CREDIT_SERVICE_UNAVAILABLE', 'Unable to retrieve credit balance.');
+      },
+    } as any;
+    setTestWorkspaceRepository(failingDbRepo);
+
+    const dbFailRes = await listProjectsRoute(new NextRequest('http://localhost:3000/api/projects'));
+    expect(dbFailRes.status).toBe(503);
+    expectRefreshedCookiesOnResponse(dbFailRes);
+
+    // 4. Cookie refresh followed by unexpected 500 exception (sanitized response + cookies preserved)
+    const throwingRepo = {
+      ...baseRepo,
+      listProjects: async () => {
+        throw new Error('Low-level postgres panic E:\\private\\secret-path AIzaSyFakeKey12345678901234');
+      },
+    } as any;
+    setTestWorkspaceRepository(throwingRepo);
+
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const crashRes = await listProjectsRoute(new NextRequest('http://localhost:3000/api/projects'));
+    expect(crashRes.status).toBe(500);
+    const crashBody = await crashRes.json();
+    expect(crashBody.code).toBe('INTERNAL_ERROR');
+    expect(JSON.stringify(crashBody)).not.toContain('postgres panic');
+    expectRefreshedCookiesOnResponse(crashRes);
+    consoleSpy.mockRestore();
+
+    // 5. Cookie refresh followed by 429 RATE_LIMIT_EXCEEDED
+    setTestWorkspaceRepository(baseRepo);
+    setTestRateLimitStore({
+      consume: async () => ({
+        allowed: false,
+        limit: 5,
+        remaining: 0,
+        resetAt: new Date(Date.now() + 60_000).toISOString(),
+        retryAfterSeconds: 42,
+      }),
+    });
+    const rlRes = await generateRoute(
+      jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness })
+    );
+    expect(rlRes.status).toBe(429);
+    expect(rlRes.headers.get('Retry-After')).toBe('42');
+    expectRefreshedCookiesOnResponse(rlRes);
   });
 });

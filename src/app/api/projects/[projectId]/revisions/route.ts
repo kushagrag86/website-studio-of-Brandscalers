@@ -2,11 +2,10 @@ import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
 import { WebsiteDocumentSchema } from '@/engine/schemas/website-document';
-import { requireAuthenticatedUser } from '@/lib/auth';
+import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
 import { enforceUserRateLimit } from '@/lib/rate-limit';
-import { parseCookieHeader } from '@/lib/supabase/server';
 
 const ProjectIdSchema = z.string().uuid('Invalid project identifier.');
 
@@ -23,8 +22,9 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ projectId: string }> }
 ) {
+  const cookieContext = createRequestCookieContext(req);
   try {
-    const user = await requireAuthenticatedUser(req);
+    const { user } = await authenticateRequest(req, cookieContext);
     await enforceUserRateLimit(user.id, 'project_write');
 
     const { projectId } = await context.params;
@@ -34,9 +34,7 @@ export async function POST(
     }
 
     const body = await parseBoundedJson(req, CreateRevisionBodySchema);
-    const repo = await getWorkspaceRepository({
-      getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
-    });
+    const repo = await getWorkspaceRepository(cookieContext.target);
 
     const sanitizedDoc = {
       ...body.document,
@@ -58,14 +56,16 @@ export async function POST(
 
     const detail = await repo.getProjectDetail(user.id, parsedId.data);
 
-    return apiSuccess(
-      {
-        project: detail?.project ?? null,
-        revision,
-      },
-      201
+    return cookieContext.applyToResponse(
+      apiSuccess(
+        {
+          project: detail?.project ?? null,
+          revision,
+        },
+        201
+      )
     );
   } catch (err) {
-    return apiError(err, { route: '/api/projects/[projectId]/revisions' });
+    return apiError(err, { route: '/api/projects/[projectId]/revisions', cookieContext });
   }
 }

@@ -33,6 +33,7 @@ interface Props {
   expectedActiveRevisionId?: string | null;
   onClose: () => void;
   onGenerated: (payload: GeneratedPayload) => void;
+  onSessionExpired?: () => void;
 }
 
 const ARCHETYPE_DISPLAY_NAMES: Record<Archetype, string> = {
@@ -58,6 +59,7 @@ export const IntakeModal: React.FC<Props> = ({
   expectedActiveRevisionId,
   onClose,
   onGenerated,
+  onSessionExpired,
 }) => {
   // 4 Steps: 1 (Minimal Intake), 2 (Archetype Inference), 3 (Adaptive Questions), 4 (Plan Review & Build)
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -235,6 +237,11 @@ export const IntakeModal: React.FC<Props> = ({
             : {}),
         }),
       });
+
+      if (res.status === 401) {
+        onSessionExpired?.();
+        return;
+      }
 
       const data = await res.json();
       if (!res.ok || !data.success) {

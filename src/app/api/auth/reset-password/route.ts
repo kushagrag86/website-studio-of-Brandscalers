@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { getServerEnv } from '@/lib/env';
 import { apiError, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import {
-  applyCookieTargetToNextResponse,
-  createCookieTargetForResponse,
+  applyLocalSessionCookie,
+  authenticateRequest,
+  createRequestCookieContext,
   getSharedLocalMemoryAuthStore,
-  requireAuthenticatedUser,
 } from '@/lib/auth';
 import { isLocalMemoryPersistenceAuthorized } from '@/lib/persistence';
 import { enforceIpRateLimit } from '@/lib/rate-limit';
@@ -19,19 +19,15 @@ const ResetPasswordSchema = z
   .strict();
 
 export async function POST(req: NextRequest) {
+  const cookieContext = createRequestCookieContext(req);
   try {
     await enforceIpRateLimit(req, 'auth_ip', 'reset_password');
 
-    const user = await requireAuthenticatedUser(req);
+    const { user } = await authenticateRequest(req, cookieContext);
     const body = await parseBoundedJson(req, ResetPasswordSchema);
 
     if (isSupabaseConfigured()) {
-      const cookieOut: { setCookies: Array<any>; headers: Record<string, string> } = {
-        setCookies: [],
-        headers: {},
-      };
-      const target = createCookieTargetForResponse(req, cookieOut);
-      const supabase = await createSupabaseServerClient(target);
+      const supabase = await createSupabaseServerClient(cookieContext.target);
 
       const { error } = await supabase.auth.updateUser({ password: body.password });
       if (error) {
@@ -42,24 +38,30 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const response = NextResponse.json({
-        success: true,
-        message: 'Password updated successfully.',
-      });
-      return applyCookieTargetToNextResponse(response, cookieOut);
+      // Invalidate pre-existing sessions on other devices/tokens after password reset
+      await supabase.auth.signOut({ scope: 'others' });
+
+      return cookieContext.applyToResponse(
+        NextResponse.json({
+          success: true,
+          message: 'Password updated successfully.',
+        })
+      );
     }
 
     const env = getServerEnv();
     if (env.NODE_ENV !== 'production' && isLocalMemoryPersistenceAuthorized()) {
-      getSharedLocalMemoryAuthStore().updatePasswordForUser(user.id, body.password);
-      return NextResponse.json({
+      const rotated = getSharedLocalMemoryAuthStore().updatePasswordForUser(user.id, body.password);
+      const response = NextResponse.json({
         success: true,
         message: 'Password updated successfully.',
       });
+      applyLocalSessionCookie(response, rotated.cookieValue);
+      return response;
     }
 
     throw new HttpRequestError(503, 'AUTH_UNAVAILABLE', 'Authentication service is unavailable.');
   } catch (err) {
-    return apiError(err, { route: '/api/auth/reset-password' });
+    return apiError(err, { route: '/api/auth/reset-password', cookieContext });
   }
 }

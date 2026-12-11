@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import type { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import type { CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { getServerEnv } from '@/lib/env';
 import { HttpRequestError } from '@/lib/http';
@@ -294,6 +295,15 @@ export class LocalMemoryAuthStore {
     return { resetToken: token };
   }
 
+  private revokeSessionsForUser(userId: string, keepSessionId?: string): void {
+    for (const [id, session] of this.sessions.entries()) {
+      if (session.userId === userId && id !== keepSessionId) {
+        session.revoked = true;
+        this.sessions.set(id, session);
+      }
+    }
+  }
+
   consumePasswordResetToken(token: string): { user: AuthenticatedUser; cookieValue: string } {
     const record = this.actionTokens.get(token);
     if (!record || record.purpose !== 'password_reset' || record.used || record.expiresAtMs <= Date.now()) {
@@ -305,6 +315,9 @@ export class LocalMemoryAuthStore {
     }
     record.used = true;
     user.emailVerified = true; // Clicking recovery email proves mailbox ownership
+
+    // Revoke all previously active sessions when initiating password recovery
+    this.revokeSessionsForUser(user.id);
 
     const sessionId = crypto.randomUUID();
     this.sessions.set(sessionId, {
@@ -319,7 +332,7 @@ export class LocalMemoryAuthStore {
     };
   }
 
-  updatePasswordForUser(userId: string, newPassword: string): void {
+  updatePasswordForUser(userId: string, newPassword: string): { user: AuthenticatedUser; cookieValue: string } {
     const user = this.usersById.get(userId);
     if (!user) {
       throw new UnauthorizedError('Authentication is required.');
@@ -329,10 +342,30 @@ export class LocalMemoryAuthStore {
     user.passwordHash = hashPasswordScrypt(newPassword, salt);
     this.usersById.set(user.id, user);
     this.usersByEmail.set(user.email, user);
+
+    // Revoke all pre-existing sessions and issue a single fresh rotated session
+    this.revokeSessionsForUser(user.id);
+    const sessionId = crypto.randomUUID();
+    this.sessions.set(sessionId, {
+      sessionId,
+      userId: user.id,
+      expiresAtMs: Date.now() + LOCAL_SESSION_TTL_MS,
+      revoked: false,
+    });
+    return {
+      user: { id: user.id, email: user.email, emailVerified: user.emailVerified },
+      cookieValue: this.signSessionId(sessionId),
+    };
   }
 }
 
-const sharedLocalAuthStore = new LocalMemoryAuthStore();
+const globalForLocalAuth = globalThis as typeof globalThis & {
+  __wsLocalAuthStore?: LocalMemoryAuthStore;
+};
+
+const sharedLocalAuthStore =
+  globalForLocalAuth.__wsLocalAuthStore ??
+  (globalForLocalAuth.__wsLocalAuthStore = new LocalMemoryAuthStore());
 let injectedAuthVerifier:
   | ((req?: Request | NextRequest) => Promise<AuthenticatedUser>)
   | null = null;
@@ -357,33 +390,56 @@ export function getSharedLocalMemoryAuthStore(): LocalMemoryAuthStore {
   return sharedLocalAuthStore;
 }
 
-export function createCookieTargetForResponse(
-  req: Request | NextRequest,
-  resHeadersOut: { setCookies: Array<{ name: string; value: string; options: ReturnType<typeof getAuthCookieOptions> }>; headers: Record<string, string> }
-): CookieAdapterTarget {
-  const parsed = parseCookieHeader(req.headers.get('cookie'));
-  return {
-    getAllCookies: () => parsed,
-    setCookie: (name, value, options) => {
-      resHeadersOut.setCookies.push({ name, value, options });
-    },
-    setHeader: (key, value) => {
-      resHeadersOut.headers[key] = value;
-    },
-  };
+export interface RequestCookieContext {
+  target: CookieAdapterTarget;
+  applyToResponse: (response: NextResponse) => NextResponse;
 }
 
-export function applyCookieTargetToNextResponse(
-  response: NextResponse,
-  resHeadersOut: { setCookies: Array<{ name: string; value: string; options: ReturnType<typeof getAuthCookieOptions> }>; headers: Record<string, string> }
-): NextResponse {
-  for (const c of resHeadersOut.setCookies) {
-    response.cookies.set(c.name, c.value, c.options);
+/**
+ * Maintains a live per-request cookie jar so session cookies minted or refreshed early
+ * in a request (e.g., signInWithPassword / exchangeCodeForSession / getUser) are
+ * immediately visible to downstream Supabase clients in the same request AND forwarded
+ * onto the final NextResponse with CDN-safe Cache-Control headers.
+ */
+export function createRequestCookieContext(req: Request | NextRequest): RequestCookieContext {
+  const cookieMap = new Map<string, string>();
+  for (const entry of parseCookieHeader(req.headers.get('cookie'))) {
+    cookieMap.set(entry.name, entry.value);
   }
-  for (const [k, v] of Object.entries(resHeadersOut.headers)) {
-    response.headers.set(k, v);
-  }
-  return response;
+
+  const outCookies = new Map<string, { name: string; value: string; options: CookieOptions }>();
+  const outHeaders: Record<string, string> = {};
+
+  const target: CookieAdapterTarget = {
+    getAllCookies: () => Array.from(cookieMap.entries()).map(([name, value]) => ({ name, value })),
+    setCookie: (name, value, options) => {
+      if (value === '' || options.maxAge === 0) {
+        cookieMap.delete(name);
+      } else {
+        cookieMap.set(name, value);
+      }
+      outCookies.set(name, { name, value, options });
+    },
+    setHeader: (key, value) => {
+      outHeaders[key] = value;
+    },
+  };
+
+  return {
+    target,
+    applyToResponse: (response: NextResponse) => {
+      for (const c of outCookies.values()) {
+        response.cookies.set(c.name, c.value, c.options);
+      }
+      for (const [k, v] of Object.entries(outHeaders)) {
+        response.headers.set(k, v);
+      }
+      if (outCookies.size > 0 && !outHeaders['Cache-Control']) {
+        response.headers.set('Cache-Control', 'private, no-cache, no-store, must-revalidate, max-age=0');
+      }
+      return response;
+    },
+  };
 }
 
 export function applyLocalSessionCookie(response: NextResponse, cookieValue: string): void {
@@ -419,7 +475,10 @@ export async function readCookieValue(req: Request | NextRequest | undefined, na
  * Rejects missing, invalid, expired, or unverified sessions with HTTP 401/403.
  * Never accepts client-supplied userId fields as proof of identity.
  */
-export async function requireAuthenticatedUser(req?: Request | NextRequest): Promise<AuthenticatedUser> {
+export async function requireAuthenticatedUser(
+  req?: Request | NextRequest,
+  existingTarget?: CookieAdapterTarget
+): Promise<AuthenticatedUser> {
   const env = getServerEnv();
 
   if (env.NODE_ENV !== 'production' && injectedAuthVerifier) {
@@ -427,11 +486,13 @@ export async function requireAuthenticatedUser(req?: Request | NextRequest): Pro
   }
 
   if (isSupabaseConfigured()) {
-    const target: CookieAdapterTarget | undefined = req
-      ? {
-          getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
-        }
-      : undefined;
+    const target: CookieAdapterTarget | undefined =
+      existingTarget ??
+      (req
+        ? {
+            getAllCookies: () => parseCookieHeader(req.headers.get('cookie')),
+          }
+        : undefined);
 
     const supabase = await createSupabaseServerClient(target);
     const {
@@ -461,6 +522,23 @@ export async function requireAuthenticatedUser(req?: Request | NextRequest): Pro
   }
 
   throw new UnauthorizedError('Authentication service is unavailable.');
+}
+
+/**
+ * Verifies authentication AND returns a live request cookie context so any refreshed
+ * Supabase cookies are both usable by downstream DB queries in the same request and
+ * propagated onto the final NextResponse (both success and error paths).
+ */
+export async function authenticateRequest(
+  req: Request | NextRequest,
+  existingContext?: RequestCookieContext
+): Promise<{
+  user: AuthenticatedUser;
+  cookieContext: RequestCookieContext;
+}> {
+  const cookieContext = existingContext ?? createRequestCookieContext(req);
+  const user = await requireAuthenticatedUser(req, cookieContext.target);
+  return { user, cookieContext };
 }
 
 /**

@@ -168,6 +168,15 @@ describe('Stage 0 & Phase 1: Centralised Server Environment Validation', () => {
       })
     ).toThrow(EnvConfigurationError);
 
+    // Partial Supabase config without SUPABASE_SERVICE_ROLE_KEY is rejected in production
+    expect(() =>
+      validateServerEnv({
+        NODE_ENV: 'production',
+        NEXT_PUBLIC_SUPABASE_URL: 'https://valid.supabase.co',
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
+      })
+    ).toThrow(EnvConfigurationError);
+
     expect(() =>
       validateServerEnv({
         NODE_ENV: 'development',

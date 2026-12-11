@@ -35,7 +35,11 @@ export default function ResetPasswordPage() {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setError(data.error || 'Unable to update password.');
+        setError(
+          res.status === 401
+            ? 'Your password reset session has expired or is invalid. Please request a new recovery link.'
+            : data.error || 'Unable to update password.'
+        );
         return;
       }
 
