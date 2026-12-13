@@ -499,7 +499,38 @@ const ARCHETYPE_RULES: ArchetypeRule[] = [
       'common_contact_email',
     ],
   },
+  {
+    archetype: 'mixed-other',
+    categoryPatterns: [/mixed/i, /other\s*\/\s*mixed/i],
+    keywordPatterns: [],
+    likelyGoal: 'enquiries',
+    customerJourney: 'Visitor explores general offerings -> confirms fit -> submits enquiry',
+    candidatePages: ['home', 'about', 'services', 'contact'],
+    requiredCapabilities: ['general_inquiry_form', 'business_overview'],
+    recommendedQuestionIds: [
+      'disambig_business_model',
+      'disambig_offerings',
+      'common_location_area',
+      'common_contact_phone',
+    ],
+  },
 ];
+
+const MIXED_OTHER_DEFAULT_RULE: ArchetypeRule = {
+  archetype: 'mixed-other',
+  categoryPatterns: [/mixed/i, /other\s*\/\s*mixed/i],
+  keywordPatterns: [],
+  likelyGoal: 'enquiries',
+  customerJourney: 'Visitor explores general offerings -> confirms fit -> submits enquiry',
+  candidatePages: ['home', 'about', 'services', 'contact'],
+  requiredCapabilities: ['general_inquiry_form', 'business_overview'],
+  recommendedQuestionIds: [
+    'disambig_business_model',
+    'disambig_offerings',
+    'common_location_area',
+    'common_contact_phone',
+  ],
+};
 
 /**
  * Pure TypeScript deterministic local inference engine.
@@ -578,20 +609,18 @@ export function inferBusinessProfile(intake: MinimalIntake): BusinessInference {
   if (!bestMatch || maxScore < 15) {
     return {
       schemaVersion: '2.0',
-      primaryArchetype: 'mixed-other',
+      primaryArchetype: MIXED_OTHER_DEFAULT_RULE.archetype,
       confidence: 'low',
-      likelyGoal: 'enquiries',
-      customerJourney: 'Visitor explores general offerings -> verifies credibility -> submits enquiry',
-      candidatePages: ['home', 'about', 'services', 'contact'],
-      requiredCapabilities: ['general_inquiry_form', 'business_overview'],
+      likelyGoal: MIXED_OTHER_DEFAULT_RULE.likelyGoal,
+      customerJourney: MIXED_OTHER_DEFAULT_RULE.customerJourney,
+      candidatePages: [...MIXED_OTHER_DEFAULT_RULE.candidatePages],
+      requiredCapabilities: [...MIXED_OTHER_DEFAULT_RULE.requiredCapabilities],
       missingHighImpactInfo: ['primary_service_or_product_type', 'contact_method'],
-      contradictions: contradictions.length > 0 ? contradictions : ['Offer description spans multiple categories or does not match one narrow vertical.'],
-      recommendedQuestionIds: [
-        'disambig_business_model',
-        'disambig_offerings',
-        'common_location_area',
-        'common_contact_phone',
-      ],
+      contradictions:
+        contradictions.length > 0
+          ? contradictions
+          : ['Offer description spans multiple categories or does not match one narrow vertical.'],
+      recommendedQuestionIds: [...MIXED_OTHER_DEFAULT_RULE.recommendedQuestionIds],
       source: 'rules',
       rulesVersion: 'v2.0-rules',
     };
@@ -647,8 +676,7 @@ export function getArchetypeRuleDefaults(archetype: Archetype): {
   recommendedQuestionIds: string[];
 } {
   const rule =
-    ARCHETYPE_RULES.find((r) => r.archetype === archetype) ??
-    ARCHETYPE_RULES.find((r) => r.archetype === 'mixed-other')!;
+    ARCHETYPE_RULES.find((r) => r.archetype === archetype) ?? MIXED_OTHER_DEFAULT_RULE;
   return {
     likelyGoal: rule.likelyGoal,
     customerJourney: rule.customerJourney,

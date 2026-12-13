@@ -1,5 +1,5 @@
 {
-  "executedAt": "2026-12-13T13:42:42.669Z",
+  "executedAt": "2026-12-13T14:24:01.978Z",
   "appUrl": "http://localhost:3100",
   "totalTests": 12,
   "passed": 12,
@@ -9,84 +9,84 @@
       "id": "T01",
       "title": "Open onboarding for a new business — all customer-owned fields start empty",
       "status": "PASS",
-      "durationMs": 40,
+      "durationMs": 172,
       "detail": "Empty inputs confirmed cleanly with zero fabricated strings"
     },
     {
       "id": "T02",
       "title": "Enter physical retail business and select catalogue-only operation",
       "status": "PASS",
-      "durationMs": 79,
+      "durationMs": 272,
       "detail": "Confirmed catalogue archetype + physical_storefront + catalogue_without_checkout (ecommerce checkout unchecked)"
     },
     {
       "id": "T03",
       "title": "Select store visits and WhatsApp enquiries as conversion objectives",
       "status": "PASS",
-      "durationMs": 78,
+      "durationMs": 489,
       "detail": "Selected primary store_visit + secondary whatsapp objectives"
     },
     {
       "id": "T07",
       "title": "Verify required-field validation and invalid contact details",
       "status": "PASS",
-      "durationMs": 172,
+      "durationMs": 833,
       "detail": "Required fields and malformed phone/email/URL blocked inline on Step 4"
     },
     {
       "id": "T05",
       "title": "Change category (catalogue -> ecommerce -> catalogue) removes incompatible questions while keeping shared answers",
       "status": "PASS",
-      "durationMs": 128,
+      "durationMs": 453,
       "detail": "Category switches dropped incompatible ecom_*/cat_* questions while keeping common_location_area=\"Austin, TX\""
     },
     {
       "id": "T06",
       "title": "Navigate backwards to Step 1 and forward again — entered values and answers stay intact",
       "status": "PASS",
-      "durationMs": 97,
+      "durationMs": 175,
       "detail": "Step 1->4 back/forward navigation preserved all business details and question answers"
     },
     {
       "id": "T08",
       "title": "Verify missing phone, email, address, operating hours and proof points remain missing",
       "status": "PASS",
-      "durationMs": 31,
+      "durationMs": 46,
       "detail": "Step 5 review explicitly flags omitted phone/email/hours/proof points without inventing data"
     },
     {
       "id": "T09",
       "title": "Review final BusinessProfile field mapping accurately on Step 5",
       "status": "PASS",
-      "durationMs": 2,
+      "durationMs": 1,
       "detail": "Step 5 mapped businessName, offerings count (2), Austin TX, physical_storefront + catalogue_without_checkout, product_enquiries"
     },
     {
       "id": "T04",
       "title": "Navigate through all 6 steps including Step 6 (generation boundary mocked via CDP)",
       "status": "PASS",
-      "durationMs": 165,
+      "durationMs": 231,
       "detail": "Navigated Steps 1->6 cleanly; Step 6 submitted verified clean BusinessProfile (caught at CDP mock boundary)"
     },
     {
       "id": "T10",
       "title": "Save BusinessProfile to real Supabase project, reload browser, and verify clean hydration",
       "status": "PASS",
-      "durationMs": 5412,
+      "durationMs": 12057,
       "detail": "Profile persisted to local Supabase, survived full browser reload, and hydrated Step 1 accurately"
     },
     {
       "id": "T11",
       "title": "Edit hydrated profile (change location only) and verify only intended field updates",
       "status": "PASS",
-      "durationMs": 574,
+      "durationMs": 1269,
       "detail": "Location updated cleanly to Denver, CO while categories/offerings remained intact and omitted phone stayed blank"
     },
     {
       "id": "T12",
       "title": "Verify onboarding & profile saving consumed 0 credits and created 0 unnecessary revisions",
       "status": "PASS",
-      "durationMs": 678,
+      "durationMs": 1156,
       "detail": "Verified 1,000 credit balance (0 charged) and 0 website revisions in PostgreSQL + UI"
     }
   ]

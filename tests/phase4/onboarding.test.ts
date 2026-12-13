@@ -485,6 +485,111 @@ describe('Phase 4: Profile Mapping, Provenance, Hydration & Persistence Security
     expect(hydratedMarkup).not.toMatch(/lakshmi|birmingham|\+44\s*121/i);
   });
 
+  it('provides safe getArchetypeRuleDefaults for all 14 archetypes including mixed-other and handles switching cleanly', () => {
+    for (const arch of ArchetypeEnum.options) {
+      const defaults = getArchetypeRuleDefaults(arch);
+      expect(defaults.likelyGoal).toBeTruthy();
+      expect(defaults.customerJourney.length).toBeGreaterThan(5);
+      expect(defaults.candidatePages).toContain('home');
+      expect(defaults.recommendedQuestionIds.length).toBeGreaterThan(0);
+      for (const qid of defaults.recommendedQuestionIds) {
+        expect(getQuestionById(qid)).toBeDefined();
+      }
+    }
+
+    // Switching from another archetype to mixed-other in onboarding preserves compatible questions without throwing
+    const baseInf = inferBusinessProfile({
+      businessName: 'Studio Nord Pottery',
+      category: 'Physical Retail Store / Boutique',
+      offerDescription: 'Wheel-thrown stoneware tableware.',
+    });
+    const mixedDefaults = getArchetypeRuleDefaults('mixed-other');
+    const mixedInf = {
+      ...baseInf,
+      primaryArchetype: 'mixed-other' as const,
+      recommendedQuestionIds: mixedDefaults.recommendedQuestionIds,
+      likelyGoal: mixedDefaults.likelyGoal,
+      customerJourney: mixedDefaults.customerJourney,
+    };
+    const mixedQuestions = getAdaptiveQuestionsForInference(mixedInf, {
+      operatingModels: getRecommendedOperatingModelsForArchetype('mixed-other'),
+    });
+    expect(mixedQuestions.some((q) => q.id === 'disambig_business_model')).toBe(true);
+    expect(mixedQuestions.some((q) => q.id === 'disambig_offerings')).toBe(true);
+  });
+
+  it('tracks rules-inferred archetype as unknown provenance while preserving user_confirmed, user_provided, and neutral proof labels', () => {
+    const rulesInf = inferBusinessProfile({
+      businessName: 'Oak & Elm Bakery',
+      category: 'Not sure / Recommend for me',
+      offerDescription: 'Artisan sourdough bread and morning pastries.',
+    });
+    expect(rulesInf.source).toBe('rules');
+
+    const rulesProfile = buildBusinessProfileFromOnboarding({
+      businessName: 'Oak & Elm Bakery',
+      businessCategory: 'Not sure / Recommend for me',
+      offerDescription: 'Artisan sourdough bread and morning pastries.',
+      inference: rulesInf,
+      operatingModels: ['physical_storefront'],
+      conversionObjectives: ['store_visit'],
+      answers: {
+        rest_cuisine: 'Artisan Sourdough Bakery',
+        rest_menu_highlights: 'Country Loaf',
+        common_proof_points: 'Family-run since 2019',
+      },
+      selectedPages: ['home', 'contact'],
+    });
+
+    // Rules-inferred archetype must NOT be marked user_provided or verified_import or ai_draft
+    expect(rulesProfile.fieldProvenance?.inferredArchetype).toBe('unknown');
+    expect(rulesProfile.inferenceSource).toBe('rules');
+    // Actual customer inputs remain user_provided
+    expect(rulesProfile.fieldProvenance?.businessName).toBe('user_provided');
+    expect(rulesProfile.fieldProvenance?.servicesOrProducts).toBe('user_provided');
+    expect(rulesProfile.fieldProvenance?.proofPoints).toBe('user_provided');
+    // Omitted contact remains unknown
+    expect(rulesProfile.fieldProvenance?.['contact.phone']).toBe('unknown');
+
+    // Proof points summary uses neutral customer-provided label (not 'Verified Milestones')
+    const rulesSummary = summarizeProfileCompleteness(rulesProfile);
+    const proofItem = rulesSummary.suppliedFields.find((f) => f.key === 'proofPoints');
+    expect(proofItem?.label).toBe('Business-provided proof points');
+    expect(proofItem?.label).not.toMatch(/verified/i);
+    expect(proofItem?.provenance).toBe('user_provided');
+
+    // Hydration preserves rules provenance rather than silently promoting to user_confirmed
+    const rehydratedRules = hydrateWizardFromBusinessProfile(rulesProfile);
+    expect(rehydratedRules.inference.source).toBe('rules');
+
+    // User-confirmed archetype marks user_confirmed & missing proof points use neutral label
+    const confirmedProfile = buildBusinessProfileFromOnboarding({
+      businessName: 'Oak & Elm Bakery',
+      businessCategory: 'Restaurant, Cafe & Food Business',
+      offerDescription: 'Artisan sourdough bread and morning pastries.',
+      inference: { ...rulesInf, source: 'user_confirmed' },
+      operatingModels: ['physical_storefront'],
+      conversionObjectives: ['store_visit'],
+      answers: {
+        rest_cuisine: 'Artisan Sourdough Bakery',
+        rest_menu_highlights: 'Country Loaf',
+      },
+      selectedPages: ['home', 'contact'],
+    });
+    expect(confirmedProfile.fieldProvenance?.inferredArchetype).toBe('user_confirmed');
+    expect(confirmedProfile.inferenceSource).toBe('user_confirmed');
+    expect(confirmedProfile.proofPoints).toBeUndefined();
+    expect(confirmedProfile.fieldProvenance?.proofPoints).toBe('unknown');
+
+    const missingProofSummary = summarizeProfileCompleteness(confirmedProfile);
+    const missingProof = missingProofSummary.missingOptionalFields.find((f) => f.key === 'proofPoints');
+    expect(missingProof?.label).toBe('Customer-provided achievements or testimonials');
+    expect(missingProof?.label).not.toMatch(/verified/i);
+
+    const rehydratedConfirmed = hydrateWizardFromBusinessProfile(confirmedProfile);
+    expect(rehydratedConfirmed.inference.source).toBe('user_confirmed');
+  });
+
   it('persists and reloads BusinessProfile via PATCH/GET /api/projects/[projectId] with strict auth, tenant isolation, and 0 credits', async () => {
     const inference = inferBusinessProfile({
       businessName: 'Willow & Pine Landscaping',

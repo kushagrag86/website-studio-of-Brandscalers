@@ -1243,10 +1243,10 @@ export const IntakeModal: React.FC<Props> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
                 <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: '#f8fafc' }}>
-                  Step 5 · Review Verified Business Profile
+                  Step 5 · Review Business Profile
                 </h3>
                 <p style={{ margin: 0, fontSize: '0.84rem', color: '#94a3b8' }}>
-                  Verify supplied details before generating. Missing optional items are intentionally omitted so the builder never invents fake phone numbers, hours, or testimonials.
+                  Review customer-supplied details and confirmed preferences before generating. Missing optional items stay omitted so the builder never invents fake phone numbers, hours, or testimonials.
                 </p>
               </div>
 
@@ -1446,7 +1446,7 @@ export const IntakeModal: React.FC<Props> = ({
                   Step 6 · Ready to Generate Website
                 </h3>
                 <p style={{ margin: 0, fontSize: '0.84rem', color: '#94a3b8' }}>
-                  {builtProfile.businessName} ({ARCHETYPE_DISPLAY_NAMES[inference.primaryArchetype]}) · {builtProfile.servicesOrProducts.length} verified offering(s) · {builtProfile.requiredPages.length} page(s)
+                  {builtProfile.businessName} ({ARCHETYPE_DISPLAY_NAMES[inference.primaryArchetype]}) · {builtProfile.servicesOrProducts.length} customer-provided offering(s) · {builtProfile.requiredPages.length} page(s)
                 </p>
               </div>
 

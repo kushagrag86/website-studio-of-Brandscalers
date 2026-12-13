@@ -247,6 +247,7 @@ export const BusinessProfileSchema = z.object({
   businessName: z.string().trim().min(1, 'Business name is required').max(120),
   businessCategory: z.string().trim().max(120).optional(),
   inferredArchetype: z.string().trim().max(40).optional(),
+  inferenceSource: z.enum(['rules', 'ai_fallback', 'user_confirmed']).optional(),
   businessType: z.string().trim().min(1, 'Business type is required').max(300),
   operatingModels: z.array(OperatingModelEnum).max(6).optional(),
   conversionObjectives: z.array(ConversionObjectiveEnum).max(6).optional(),

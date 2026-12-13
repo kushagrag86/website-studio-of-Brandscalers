@@ -737,8 +737,8 @@ const RAW_QUESTION_CATALOG: AdaptiveQuestion[] = [
   },
   {
     id: 'common_proof_points',
-    label: 'Verified Milestones or Proof Points (Optional)',
-    explanation: 'Enter factual milestones only (e.g. Serving patients since 2015). Never fabricate reviews or awards.',
+    label: 'Business-Provided Milestones or Proof Points (Optional)',
+    explanation: 'Enter factual milestones provided by the business (e.g. Serving patients since 2015). Never fabricate reviews or awards.',
     placeholder: 'e.g. Family-owned studio operating since 2018 (Leave blank if none)',
     type: 'text',
     required: false,

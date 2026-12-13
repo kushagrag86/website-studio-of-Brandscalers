@@ -1,8 +1,8 @@
 {
   "phase": "phase4-business-onboarding",
-  "generatedAt": "2026-12-13T13:44:55.933Z",
-  "baseCommit": "f7ba105d09a92f97bfa687d88854070d3e6eac34",
-  "fileCount": 28,
+  "generatedAt": "2026-12-13T14:24:55.887Z",
+  "baseCommit": "cf775cf8544cb39789962d012888eb757c6f1e3c",
+  "fileCount": 29,
   "files": [
     {
       "path": "PHASE4-REPORTS\\ACCEPTANCE-REPORT.md",
@@ -11,13 +11,13 @@
     },
     {
       "path": "PHASE4-REPORTS\\BROWSER-E2E-RESULTS.json",
-      "bytes": 3653,
-      "sha256": "ca486101928c9c59f0023ff0501418ce06b41242ba78a2c19ce85523377a502e"
+      "bytes": 3660,
+      "sha256": "12b3fb7fb16700f5135811886abcdde2abafd8613c7c0924136fc7eee64eea09"
     },
     {
       "path": "PHASE4-REPORTS\\BROWSER-E2E-RESULTS.md",
-      "bytes": 6990,
-      "sha256": "d1c0a3e9d88603952e6a35e279f6298b7976850cac075131ecb1637ae45367ee"
+      "bytes": 7183,
+      "sha256": "41568349a70658c2d6b6e05be6a3dd8baaa0680a9047605eca220388d12b40bd"
     },
     {
       "path": "PHASE4-REPORTS\\BUSINESS-CATEGORY-AND-MODEL-MATRIX.md",
@@ -35,14 +35,19 @@
       "sha256": "2b2a40a8257966a79e8a98e65f3cddbb11a403c508b9012dc82b00b1a351ff1a"
     },
     {
+      "path": "PHASE4-REPORTS\\FINAL-REMEDIATION-REPORT.md",
+      "bytes": 7234,
+      "sha256": "d48a437cc6ae68cb6fdf433460e7e2b3a04ec360d50673c999b8186be0eacb87"
+    },
+    {
       "path": "PHASE4-REPORTS\\IMPLEMENTATION-PLAN.md",
       "bytes": 2662,
       "sha256": "5cbe08d262028bee090883f0935cc0f253077ace9851b09694a4662dcae547d6"
     },
     {
       "path": "PHASE4-REPORTS\\LIVE-SUPABASE-RESULTS.json",
-      "bytes": 4992,
-      "sha256": "96e26ae7835b24663eb63d75aa41df0f1f50a81fb5031b5311f0c235e18e2162"
+      "bytes": 5005,
+      "sha256": "b971ea64e947546caf4dbae6fc26edb74712b8d56f52a7e83dacb62aed14ffae"
     },
     {
       "path": "PHASE4-REPORTS\\OPEN-ISSUES.json",
@@ -71,13 +76,13 @@
     },
     {
       "path": "PHASE4-REPORTS\\TEST-RESULTS.json",
-      "bytes": 71406,
-      "sha256": "27a271202e78533f8674f0482b8ba294396fa974fe7b68dd93417eca837f28be"
+      "bytes": 72464,
+      "sha256": "587c3f6c84bbcafb52973dbe86502a3bf7399b84ab346c6b7a41b7ddd1fc3b89"
     },
     {
       "path": "src/engine/schemas/business-profile.ts",
-      "bytes": 8941,
-      "sha256": "e191ffe65b985de5c905bb695da49c213ffd6f1ff566db2609b13834f3ca210d"
+      "bytes": 9023,
+      "sha256": "1189a675734d5ecd39dcb95af392dfd00bbd6a891764e7bba86d5e4793691f63"
     },
     {
       "path": "src/engine/schemas/adaptive-question.ts",
@@ -86,23 +91,23 @@
     },
     {
       "path": "src/engine/inference/rules.ts",
-      "bytes": 25168,
-      "sha256": "b90c0ff81285dc3c9c185ac9be3743cfb9d6dfe5b9f3d194ef1eb536def39237"
+      "bytes": 26179,
+      "sha256": "b844835017ec6b4ac3bb23ce644a3186b9277906d742d9e51e502e13e8a6b25f"
     },
     {
       "path": "src/engine/adaptive-questions/catalog.ts",
-      "bytes": 36493,
-      "sha256": "9fab265516919fe16823cc619d73dba05997fda46bcea7de4a5fe6ab8cc3acb3"
+      "bytes": 36522,
+      "sha256": "aea75ec97ac9a7375efa92852bb57443eabad9059b1f82c45acd8e5be45eeb9b"
     },
     {
       "path": "src/engine/onboarding/profile-mapper.ts",
-      "bytes": 28812,
-      "sha256": "eaf6cbe543d2a82048a43ecd2ec5f089f8d7de711a706f2f8996506d784f4ed8"
+      "bytes": 29240,
+      "sha256": "cd60a6f9f8a77e4c488325a211a97ce863c619036603f982f75a626951d10568"
     },
     {
       "path": "src/components/intake/IntakeModal.tsx",
-      "bytes": 60409,
-      "sha256": "31e603c0d29d9bcd37a32da42e692286d15f5c6d6c2f1be4f49d7bcbcc6b5942"
+      "bytes": 60431,
+      "sha256": "de26fb31d18835c821bedd2d3880780c16d09b69f80d53ac70c0b6e5ac6f3128"
     },
     {
       "path": "src/app/page.tsx",
@@ -136,8 +141,8 @@
     },
     {
       "path": "tests/phase4/onboarding.test.ts",
-      "bytes": 24181,
-      "sha256": "62c36a72d3c66576ee7cbdd395e35e84c9e36e580f445a9daf4061797f6f840b"
+      "bytes": 29492,
+      "sha256": "93f3d7ef6518dd3e7a16b97fce92b97689020acbdf81ccf4fb1af15197e5f039"
     },
     {
       "path": "tests/integration/supabase.local.spec.ts",

@@ -130,8 +130,9 @@ export function buildBusinessProfileFromOnboarding(
   fieldProvenance.businessName = 'user_provided';
   fieldProvenance.businessCategory = 'user_provided';
   fieldProvenance.businessDescription = 'user_provided';
+  // Rules/AI-inferred archetypes are NOT customer-provided facts; keep 'unknown' until user confirms
   fieldProvenance.inferredArchetype =
-    input.inference.source === 'user_confirmed' ? 'user_confirmed' : 'user_provided';
+    input.inference.source === 'user_confirmed' ? 'user_confirmed' : 'unknown';
   fieldProvenance.operatingModels = input.operatingModels.length > 0 ? 'user_confirmed' : 'unknown';
   fieldProvenance.conversionObjectives =
     input.conversionObjectives.length > 0 ? 'user_confirmed' : 'unknown';
@@ -353,6 +354,7 @@ export function buildBusinessProfileFromOnboarding(
     businessName,
     businessCategory,
     inferredArchetype: input.inference.primaryArchetype,
+    inferenceSource: input.inference.source,
     businessType: `${businessCategory}: ${offerDescription.slice(0, 100)}`,
     operatingModels: input.operatingModels,
     conversionObjectives:
@@ -486,14 +488,14 @@ export function summarizeProfileCompleteness(
   if (profile.proofPoints && profile.proofPoints.length > 0) {
     suppliedFields.push({
       key: 'proofPoints',
-      label: 'Verified Milestones',
+      label: 'Business-provided proof points',
       value: profile.proofPoints.join(' · '),
-      provenance: 'user_provided',
+      provenance: profile.fieldProvenance?.proofPoints ?? 'user_provided',
     });
   } else {
     missingOptionalFields.push({
       key: 'proofPoints',
-      label: 'Verified Proof Points / Reviews',
+      label: 'Customer-provided achievements or testimonials',
       reason: 'None supplied; no testimonials or ratings will be invented.',
     });
   }
@@ -502,7 +504,7 @@ export function summarizeProfileCompleteness(
     key: 'inferredArchetype',
     label: 'Business Archetype',
     value: profile.inferredArchetype || profile.businessCategory || profile.businessType,
-    provenance: profile.fieldProvenance?.inferredArchetype ?? 'user_confirmed',
+    provenance: profile.fieldProvenance?.inferredArchetype ?? 'unknown',
   });
   if (profile.operatingModels && profile.operatingModels.length > 0) {
     confirmedFields.push({
@@ -559,11 +561,16 @@ export function hydrateWizardFromBusinessProfile(profile: BusinessProfile): Hydr
     profile.categorySpecifics?.category ||
     baseInference.primaryArchetype) as Archetype;
 
+  const inferredSource =
+    profile.fieldProvenance?.inferredArchetype === 'user_confirmed'
+      ? 'user_confirmed'
+      : (profile.inferenceSource ?? 'rules');
+
   const inference: BusinessInference = {
     ...baseInference,
     primaryArchetype: inferredArch,
-    source: 'user_confirmed',
-    confidence: 'high',
+    source: inferredSource,
+    confidence: inferredSource === 'user_confirmed' ? 'high' : baseInference.confidence,
   };
 
   const operatingModels: OperatingModelType[] =
