@@ -71,9 +71,15 @@ export const ServerEnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
 
-    // AI Provider (Gemini) — model selection remains configurable for controlled benchmarking
+    // AI Provider (Gemini) — model selection remains configurable for controlled benchmarking & routing
     GEMINI_API_KEY: optionalNonEmptyString,
     GEMINI_MODEL: optionalNonEmptyString,
+    GEMINI_STAGE1_MODEL: optionalNonEmptyString,
+    GEMINI_STAGE2_MODEL: optionalNonEmptyString,
+    GEMINI_STAGE3_MODEL: optionalNonEmptyString,
+    GEMINI_STAGE4_MODEL: optionalNonEmptyString,
+    GEMINI_EDIT_MODEL: optionalNonEmptyString,
+    GEMINI_REPAIR_MODEL: optionalNonEmptyString,
 
     // Customer billing configuration
     INITIAL_BUILD_CREDIT_CAP: z.preprocess((val) => {

@@ -7,6 +7,7 @@ import { createSupabaseAdminClient, isSupabaseAdminConfigured } from '@/lib/supa
 
 export const RATE_LIMIT_POLICIES = {
   ai_build: { limit: 5, windowSeconds: 3600 },     // 5 AI website builds per user per hour
+  ai_edit: { limit: 20, windowSeconds: 3600 },     // 20 AI-powered section edits per user per hour
   ai_plan: { limit: 20, windowSeconds: 3600 },     // 20 plan requests per user per hour
   project_write: { limit: 60, windowSeconds: 60 }, // 60 project/revision mutations per user per min
   project_read: { limit: 120, windowSeconds: 60 }, // 120 project/credit reads per user per min

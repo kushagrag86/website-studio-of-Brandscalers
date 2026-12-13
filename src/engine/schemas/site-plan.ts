@@ -3,6 +3,7 @@ import { PrimaryGoalEnum } from './business-profile';
 import { validateSafeActionTarget } from '../../lib/url-safety';
 
 export const PlannedSectionSchema = z.object({
+  id: z.string().min(1).optional(),
   type: z.enum([
     'site-header',
     'hero-split',

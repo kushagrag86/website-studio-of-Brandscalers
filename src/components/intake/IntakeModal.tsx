@@ -25,6 +25,8 @@ interface GeneratedPayload {
     createdAt: string;
     document: WebsiteDocument;
   };
+  creditsCharged?: number;
+  balance?: number;
 }
 
 interface Props {
@@ -223,12 +225,18 @@ export const IntakeModal: React.FC<Props> = ({
     };
 
     try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `build-${crypto.randomUUID()}`
+          : `build-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({
           profile,
+          idempotencyKey,
           ...(projectId
             ? {
                 projectId,
@@ -253,6 +261,8 @@ export const IntakeModal: React.FC<Props> = ({
         isMocked: Boolean(data.isMocked),
         project: data.project,
         revision: data.revision,
+        creditsCharged: typeof data.creditsCharged === 'number' ? data.creditsCharged : undefined,
+        balance: typeof data.balance === 'number' ? data.balance : undefined,
       });
       onClose();
     } catch (err: any) {
@@ -619,9 +629,9 @@ export const IntakeModal: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Budget Guarantee Badge */}
+              {/* Billing Policy Notice */}
               <div style={{ background: '#022c22', border: '1px solid #059669', padding: 14, borderRadius: 8, fontSize: '0.85rem', color: '#a7f3d0' }}>
-                🛡️ <strong>Hard Budget Ceiling:</strong> Generation consumes at most <strong>250 business credits</strong> (averages 148–220 credits with live Gemini API). If build fails, <strong>0 credits</strong> are charged.
+                🛡️ <strong>Fixed Credit Policy:</strong> A successful AI website build charges <strong>250 credits</strong>. If generation fails, <strong>0 credits</strong> are charged. Static reusable-template builds cost <strong>0 credits</strong>.
               </div>
 
               {error && (
@@ -657,7 +667,7 @@ export const IntakeModal: React.FC<Props> = ({
                     gap: 8,
                   }}
                 >
-                  {loading ? '⏳ Generating with Gemini...' : '🚀 Generate Website with Gemini'}
+                  {loading ? '⏳ Generating Website...' : '🚀 Generate Website'}
                 </button>
               </div>
             </div>

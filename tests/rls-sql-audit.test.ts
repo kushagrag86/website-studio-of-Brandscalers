@@ -16,13 +16,14 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
   const migrations = readAllMigrations();
   const combinedSql = migrations.map((m) => m.sql).join('\n\n');
 
-  it('orders versioned SQL migrations sequentially across 5 focused files', () => {
+  it('orders versioned SQL migrations sequentially across Phase 2 and Phase 3 additive files', () => {
     expect(migrations.map((m) => m.file)).toEqual([
       '202612070001_projects_and_revisions.sql',
       '202612070002_credits_and_transactions.sql',
       '202612070003_rls_and_grants.sql',
       '202612070004_rate_limits.sql',
       '202612070005_audit_hardening.sql',
+      '202612120001_phase3_generation_accounting.sql',
     ]);
   });
 
@@ -71,16 +72,30 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
     }
   });
 
-  it('enforces single initial_grant, single refund per tx, revision immutability, and no internal AI cost columns', () => {
+  it('enforces single initial_grant, single refund per tx, revision immutability, and strict isolation of internal AI cost/token columns', () => {
     expect(combinedSql).toContain('uq_credit_transactions_single_initial_grant');
     expect(combinedSql).toContain('uq_credit_transactions_single_refund_per_tx');
     expect(combinedSql).toContain('trg_website_revisions_immutable');
     expect(combinedSql).toContain('trg_projects_prevent_owner_change');
 
-    // Privacy invariant: internal AI telemetry/USD fields must never exist on customer credit tables
-    expect(combinedSql.toLowerCase()).not.toContain('usd_cost');
-    expect(combinedSql.toLowerCase()).not.toContain('prompt_tokens');
-    expect(combinedSql.toLowerCase()).not.toContain('thoughts_tokens');
-    expect(combinedSql.toLowerCase()).not.toContain('model_id');
+    // Privacy invariant: internal AI telemetry/USD fields must never exist on Phase 2 customer tables
+    const phase2Sql = migrations
+      .filter((m) => m.file.startsWith('20261207'))
+      .map((m) => m.sql)
+      .join('\n\n')
+      .toLowerCase();
+    expect(phase2Sql).not.toContain('usd_cost');
+    expect(phase2Sql).not.toContain('prompt_tokens');
+    expect(phase2Sql).not.toContain('thoughts_tokens');
+    expect(phase2Sql).not.toContain('model_id');
+
+    // Phase 3 internal telemetry/cost tables must lock out public, anon, and authenticated completely
+    const phase3Sql = (
+      migrations.find((m) => m.file === '202612120001_phase3_generation_accounting.sql')?.sql ?? ''
+    ).toLowerCase();
+    expect(phase3Sql).toContain('revoke all on public.ai_usage_events from public, anon, authenticated;');
+    expect(phase3Sql).toContain('revoke all on public.ai_cost_events from public, anon, authenticated;');
+    expect(phase3Sql).toContain('revoke all on public.generation_stage_events from public, anon, authenticated;');
+    expect(phase3Sql).toContain('revoke all on public.generation_reconciliation_findings from public, anon, authenticated;');
   });
 });

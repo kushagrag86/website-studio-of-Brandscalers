@@ -1,0 +1,15 @@
+{
+  "openIssues": [
+    {
+      "id": "P3-OPEN-002",
+      "severity": "P2",
+      "category": "Verification",
+      "status": "DEFERRED_UNAUTHORIZED",
+      "title": "Live Phase 3 Gemini end-to-end build smoke check skipped by policy",
+      "description": "Live Gemini API calls remain explicitly restricted unless separately authorized; Phase 3 pipeline execution was verified deterministically using offline mocked transports across both in-memory and live PostgreSQL stores.",
+      "resolutionCommands": [
+        "Request explicit owner authorization before running any controlled live Gemini end-to-end build."
+      ]
+    }
+  ]
+}

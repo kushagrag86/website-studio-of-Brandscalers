@@ -605,5 +605,118 @@ describe.skipIf(!RUN_LIVE_LOCAL_SUPABASE)(
         vi.unstubAllEnvs();
       }
     });
+
+    it('enforces Phase 3 Postgres RLS lockdown, column grants, immutable accounting triggers, and atomic build/edit persistence', async () => {
+      const { SupabaseGenerationAccountingStore } = await import(
+        '../../src/lib/persistence/generation-store'
+      );
+      const { SupabaseWorkspaceStore } = await import('../../src/lib/persistence/supabase-store');
+      const { runPhase3AiEdit, runPhase3BuildGeneration } = await import(
+        '../../src/engine/generation/phase3-pipeline'
+      );
+      const { createDeterministicPhase3MockTransport } = await import('../phase3/mock-transport');
+
+      // Ensure service-role and local Supabase env vars are visible for accounting store during live integration test
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', LOCAL_URL);
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', LOCAL_ANON_KEY);
+      vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', LOCAL_SERVICE_KEY);
+      try {
+
+      // 1. Authenticated users and anon cannot query internal accounting tables at all
+      for (const table of [
+        'generation_stage_events',
+        'ai_usage_events',
+        'ai_cost_events',
+        'generation_reconciliation_findings',
+      ] as const) {
+        const resUser = await userAClient.from(table).select('*').limit(1);
+        expect(resUser.error).not.toBeNull();
+        const resAnon = await anonClient.from(table).select('*').limit(1);
+        expect(resAnon.error).not.toBeNull();
+      }
+
+      // 2. Column-level restriction on generation_runs blocks internal columns while allowing safe status columns
+      const deniedInternalCols = await userAClient
+        .from('generation_runs')
+        .select('id, credit_transaction_id, model_config_version')
+        .limit(1);
+      expect(deniedInternalCols.error).not.toBeNull();
+
+      // 3. Execute real Postgres build + edit with deterministic mock Gemini transport
+      const userAWorkspace = new SupabaseWorkspaceStore(userAClient);
+      const accountingRepo = new SupabaseGenerationAccountingStore();
+      const mockTransport = createDeterministicPhase3MockTransport();
+
+      const buildRes = await runPhase3BuildGeneration({
+        userId: userAId,
+        profile: clinicBusiness as any,
+        idempotencyKey: `live-p3-build-${runId}`,
+        workspaceRepo: userAWorkspace,
+        accountingRepo,
+        transport: mockTransport,
+      });
+
+      expect(buildRes.status).toBe('SUCCEEDED');
+      expect(buildRes.creditsCharged).toBe(250);
+
+      const safeRunsRes = await userAClient
+        .from('generation_runs')
+        .select('id, state, operation_type, project_id, revision_id')
+        .eq('id', buildRes.generationRunId);
+      expect(safeRunsRes.error).toBeNull();
+      expect(safeRunsRes.data).toHaveLength(1);
+      expect(safeRunsRes.data![0].state).toBe('SUCCEEDED');
+
+      // Cross-tenant User B sees zero rows for User A's generation_runs
+      const userBRuns = await userBClient
+        .from('generation_runs')
+        .select('id, state')
+        .eq('id', buildRes.generationRunId);
+      expect(userBRuns.error).toBeNull();
+      expect(userBRuns.data).toEqual([]);
+
+      // Usage & cost rows recorded in internal tables via service_role and immutable against UPDATE
+      const usageRows = await accountingRepo.listRunUsageEvents(buildRes.generationRunId);
+      const costRows = await accountingRepo.listRunCostEvents(buildRes.generationRunId);
+      expect(usageRows.length).toBeGreaterThanOrEqual(4);
+      expect(costRows.length).toBe(usageRows.length);
+
+      const updateUsageAttempt = await adminClient
+        .from('ai_usage_events')
+        .update({ prompt_tokens: 0 })
+        .eq('id', usageRows[0].id);
+      expect(updateUsageAttempt.error).not.toBeNull();
+
+      const updateCostAttempt = await adminClient
+        .from('ai_cost_events')
+        .update({ total_known_cost_usd: 0 })
+        .eq('id', costRows[0].id);
+      expect(updateCostAttempt.error).not.toBeNull();
+
+      // Execute AI edit against live Postgres (charges 2 credits)
+      const firstHero = buildRes.document.pages[0].sections[1];
+      const editRes = await runPhase3AiEdit({
+        userId: userAId,
+        projectId: buildRes.project.id,
+        pageSlug: 'home',
+        sectionId: firstHero.id,
+        instruction: 'Update hero headline cleanly.',
+        expectedActiveRevisionId: buildRes.revision.id,
+        idempotencyKey: `live-p3-edit-${runId}`,
+        workspaceRepo: userAWorkspace,
+        accountingRepo,
+        transport: mockTransport,
+      });
+      expect(editRes.creditsCharged).toBe(2);
+      expect(editRes.revision.versionNumber).toBe(2);
+
+      // Verify credit balance reflects build (-250) and edit (-2) cleanly
+      const summary = await userAWorkspace.getCreditSummary(userAId);
+      expect(summary.transactions.some((t) => t.operationType === 'ai_build' && t.creditsDelta === -250)).toBe(true);
+      expect(summary.transactions.some((t) => t.operationType === 'ai_edit' && t.creditsDelta === -2)).toBe(true);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   }
 );

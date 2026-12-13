@@ -17,6 +17,12 @@ import { GET as getProjectRoute } from '../src/app/api/projects/[projectId]/rout
 import { POST as createRevisionRoute } from '../src/app/api/projects/[projectId]/revisions/route';
 import { GET as creditsRoute } from '../src/app/api/credits/route';
 import { GeminiProvider } from '../src/engine/generation/gemini-provider';
+import { setTestGeminiStageTransport } from '../src/engine/generation/retry-policy';
+import {
+  getSharedLocalMemoryGenerationAccountingStore,
+  setTestGenerationAccountingRepository,
+} from '../src/lib/persistence/generation-store';
+import { createDeterministicPhase3MockTransport } from './phase3/mock-transport';
 
 function jsonReq(url: string, body: unknown, cookie?: string) {
   return new NextRequest(url, {
@@ -38,12 +44,17 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
     const repo = getSharedLocalMemoryWorkspaceStore();
     const rlStore = getSharedLocalRateLimitStore();
 
+    const genStore = getSharedLocalMemoryGenerationAccountingStore();
+
     authStore.clear();
     repo.clear();
     rlStore.clear();
+    genStore.clear();
     setTestAuthVerifier(null);
     setTestWorkspaceRepository(null);
+    setTestGenerationAccountingRepository(null);
     setTestRateLimitStore(null);
+    setTestGeminiStageTransport(createDeterministicPhase3MockTransport());
     vi.restoreAllMocks();
 
     const a = await authStore.signup('usera@example.com', 'PasswordA123!', {
@@ -60,7 +71,9 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
   afterEach(() => {
     setTestAuthVerifier(null);
     setTestWorkspaceRepository(null);
+    setTestGenerationAccountingRepository(null);
     setTestRateLimitStore(null);
+    setTestGeminiStageTransport(null);
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
   });
@@ -101,7 +114,7 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
     buildSpy.mockRestore();
   });
 
-  it('persists /api/generate results without debiting credits yet and redacts internal ledger/model metadata', async () => {
+  it('persists /api/generate results, debits exact 250 credits atomically, and redacts internal ledger/model/cost metadata', async () => {
     const resGen = await generateRoute(
       jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness }, cookieA)
     );
@@ -111,18 +124,25 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
     expect(genBody.success).toBe(true);
     expect(genBody.project.id).toBeDefined();
     expect(genBody.revision.versionNumber).toBe(1);
+    expect(genBody.creditsCharged).toBe(250);
+    expect(genBody.balance).toBe(750);
     expect(genBody.document.generation.model).toBe('server-managed');
     expect(genBody.ledger).toBeUndefined();
+    expect(genBody.usageMetadata).toBeUndefined();
+    expect(genBody.costUsd).toBeUndefined();
 
-    // Verify credits remain untouched (1,000) in Phase 2
+    // Verify credits debited cleanly (1,000 - 250 = 750)
     const creditsRes = await creditsRoute(
       new NextRequest('http://localhost:3000/api/credits', { headers: { cookie: cookieA } })
     );
     const creditsBody = await creditsRes.json();
     expect(creditsRes.status).toBe(200);
-    expect(creditsBody.balance).toBe(1000);
-    expect(creditsBody.transactions).toHaveLength(1);
-    expect(creditsBody.transactions[0].operationType).toBe('initial_grant');
+    expect(creditsBody.balance).toBe(750);
+    expect(creditsBody.transactions).toHaveLength(2);
+    const aiBuildTx = creditsBody.transactions.find((tx: any) => tx.operationType === 'ai_build');
+    expect(aiBuildTx).toBeDefined();
+    expect(aiBuildTx.creditsDelta).toBe(-250);
+    expect(aiBuildTx.status).toBe('committed');
 
     // Verify saved project & draft reload cleanly
     const detailRes = await getProjectRoute(
@@ -218,20 +238,20 @@ describe('Phase 2: API Route Protection, Cross-Tenant Isolation & Persistence In
   it('enforces per-user rate limit on protected generation endpoints cleanly with 429', async () => {
     for (let i = 0; i < 5; i += 1) {
       const ok = await generateRoute(
-        jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness }, cookieA)
+        jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness, mode: 'static_fallback' }, cookieA)
       );
       expect(ok.status).toBe(200);
     }
 
     const throttled = await generateRoute(
-      jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness }, cookieA)
+      jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness, mode: 'static_fallback' }, cookieA)
     );
     expect(throttled.status).toBe(429);
     expect(throttled.headers.get('Retry-After')).toBeTruthy();
 
     // User B is unaffected by User A's build limit
     const userBOk = await generateRoute(
-      jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness }, cookieB)
+      jsonReq('http://localhost:3000/api/generate', { profile: clinicBusiness, mode: 'static_fallback' }, cookieB)
     );
     expect(userBOk.status).toBe(200);
   });

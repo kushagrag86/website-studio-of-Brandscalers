@@ -1,12 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
-import { generateWebsiteFromProfile } from '@/engine/generation/pipeline';
-import { OverBudgetError } from '@/engine/generation/budget';
-import { WebsiteDocument } from '@/engine/schemas/website-document';
+import { runPhase3BuildGeneration } from '@/engine/generation/phase3-pipeline';
 import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
-import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
-import { getWorkspaceRepository } from '@/lib/persistence';
+import { apiError, apiSuccess, parseBoundedJson } from '@/lib/http';
 import { enforceUserRateLimit } from '@/lib/rate-limit';
 
 const GenerateRequestSchema = z
@@ -15,20 +12,11 @@ const GenerateRequestSchema = z
     projectId: z.string().uuid().optional(),
     projectName: z.string().trim().min(1).max(120).optional(),
     expectedActiveRevisionId: z.string().uuid().nullable().optional(),
+    idempotencyKey: z.string().trim().min(8).max(120).optional(),
+    mode: z.enum(['ai', 'static_fallback']).optional().default('ai'),
+    allowStaticFallback: z.boolean().optional().default(false),
   })
   .strict();
-
-function sanitizeDocumentForCustomer(doc: WebsiteDocument): WebsiteDocument {
-  return {
-    ...doc,
-    generation: {
-      ...doc.generation,
-      model: 'server-managed',
-      actualCredits: doc.generation.isMocked ? 0 : 250,
-      estimatedCredits: doc.generation.isMocked ? 0 : 250,
-    },
-  };
-}
 
 export async function POST(req: NextRequest) {
   const cookieContext = createRequestCookieContext(req);
@@ -37,65 +25,40 @@ export async function POST(req: NextRequest) {
     await enforceUserRateLimit(user.id, 'ai_build');
 
     const body = await parseBoundedJson(req, GenerateRequestSchema);
-    const repo = await getWorkspaceRepository(cookieContext.target);
+    const headerIdempotencyKey = req.headers.get('idempotency-key')?.trim();
+    const idempotencyKey =
+      body.idempotencyKey ||
+      (headerIdempotencyKey && headerIdempotencyKey.length >= 8 ? headerIdempotencyKey : undefined);
 
-    if (body.projectId) {
-      const existing = await repo.getProjectDetail(user.id, body.projectId);
-      if (!existing) {
-        throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
-      }
-    }
-
-    // Phase 2 does NOT connect credit debits to generation yet (deferred to Phase 3).
-    const result = await generateWebsiteFromProfile(body.profile);
-    const safeDocument = sanitizeDocumentForCustomer(result.document);
-
-    const targetProject = body.projectId
-      ? (await repo.getProjectDetail(user.id, body.projectId))!.project
-      : await repo.createProject({
-          userId: user.id,
-          name: body.projectName || body.profile.businessName,
-          businessProfile: body.profile,
-        });
-
-    const savedRevision = await repo.createRevision({
+    const result = await runPhase3BuildGeneration({
       userId: user.id,
-      projectId: targetProject.id,
-      document: {
-        ...safeDocument,
-        projectId: targetProject.id,
-      },
-      changeSource: result.isMocked ? 'static_fallback' : 'ai_build',
-      expectedActiveRevisionId: body.projectId ? body.expectedActiveRevisionId : undefined,
-      businessProfile: body.profile,
+      profile: body.profile,
+      projectId: body.projectId,
+      projectName: body.projectName,
+      expectedActiveRevisionId: body.expectedActiveRevisionId,
+      idempotencyKey,
+      mode: body.mode,
+      allowStaticFallback: body.allowStaticFallback,
+      cookieTarget: cookieContext.target,
     });
-
-    const updatedDetail = await repo.getProjectDetail(user.id, targetProject.id);
 
     return cookieContext.applyToResponse(
       apiSuccess({
-        project: updatedDetail?.project ?? targetProject,
-        revision: savedRevision,
-        document: savedRevision.document,
-        plan: result.plan,
-        isMocked: result.isMocked,
+        operationId: result.operationId,
+        generationRunId: result.generationRunId,
+        replayed: result.replayed,
+        mode: result.mode,
+        status: result.status,
+        project: result.project,
+        revision: result.revision,
+        document: result.document,
+        creditsCharged: result.creditsCharged,
+        balance: result.balance,
+        isMocked: false,
         warnings: result.warnings,
       })
     );
   } catch (err: unknown) {
-    if (err instanceof OverBudgetError) {
-      return cookieContext.applyToResponse(
-        NextResponse.json(
-          {
-            success: false,
-            error: 'Generation exceeded internal safety bounds.',
-            code: err.code,
-          },
-          { status: 402 }
-        )
-      );
-    }
-
     return apiError(err, { route: '/api/generate', cookieContext });
   }
 }

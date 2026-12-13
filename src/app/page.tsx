@@ -417,9 +417,14 @@ export default function BuilderPage() {
     isMocked: boolean;
     project?: WorkspaceProjectSummary;
     revision?: WorkspaceRevisionSummary;
+    creditsCharged?: number;
+    balance?: number;
   }) => {
     setCurrentDoc(payload.document);
     setActiveSlug(payload.document.pages[0]?.slug || 'home');
+    if (typeof payload.balance === 'number') {
+      setCredits(payload.balance);
+    }
     if (payload.project) {
       setActiveProject(payload.project);
       activeProjectIdRef.current = payload.project.id;
@@ -438,11 +443,13 @@ export default function BuilderPage() {
       setSaveStatus('saved');
       setSaveError(null);
     }
-    showToast(
-      `Website saved (v${payload.revision?.versionNumber ?? 1} · ${
-        payload.isMocked ? 'Demo Fixture Engine' : 'Generated'
-      })`
-    );
+    const chargeLabel =
+      typeof payload.creditsCharged === 'number'
+        ? `${payload.creditsCharged} credits charged`
+        : payload.isMocked
+          ? 'Preview Mode'
+          : 'Generated';
+    showToast(`Website saved (v${payload.revision?.versionNumber ?? 1} · ${chargeLabel})`);
   };
 
   const handleRestoreRevision = (rev: WorkspaceRevisionSummary) => {

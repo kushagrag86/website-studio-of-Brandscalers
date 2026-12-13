@@ -66,6 +66,11 @@ supabase/.branches/
 supabase/.temp/
 
 # ==========================================
+# BENCHMARK OUTPUTS (PRIVATE TELEMETRY & BLIND PREVIEWS)
+# ==========================================
+benchmark-results/
+
+# ==========================================
 # IDE & EDITOR SETTINGS
 # ==========================================
 .vscode/

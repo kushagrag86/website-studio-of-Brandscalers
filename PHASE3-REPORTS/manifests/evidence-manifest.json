@@ -1,0 +1,127 @@
+{
+  "generatedAt": "2026-12-13T12:28:43.939Z",
+  "algorithm": "sha256",
+  "fileCount": 24,
+  "files": [
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-ACCEPTANCE-REPORT.json",
+      "sizeBytes": 2609,
+      "sha256": "9bcdb2735922d61f13dae0ed8e23712287652eb5e9625f7006aa86c3dc2d65d2"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-ACCEPTANCE-REPORT.md",
+      "sizeBytes": 2636,
+      "sha256": "2a38d042026565f2b76c89f19a3b551e0d759882897612577e8bd542bcb14cc7"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-BASELINE-TEST-RESULTS.md",
+      "sizeBytes": 1820,
+      "sha256": "7698e0445bb0b65bfb24fe50b44c43dfa9f2cd950fde848f2abb867a422a4031"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-CHANGE-BOUNDARIES.md",
+      "sizeBytes": 2669,
+      "sha256": "f502882ec08cc1e4b3cad6fd40f459feae33118fd125cc5ea6bcde75766969cd"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-CHANGE-LOG.md",
+      "sizeBytes": 5266,
+      "sha256": "de5da781226379eec810048ad216afc29602a8d0516a0b9b249370be89f50a95"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-DATABASE-CHANGE-REVIEW.md",
+      "sizeBytes": 3173,
+      "sha256": "76ae6581218c3dddad169b8a6b6d0c1d418735c826ee144bd8d2902bfc833bef"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-IMPLEMENTATION-PLAN.md",
+      "sizeBytes": 8005,
+      "sha256": "1abfea5d199e9a62dd99b6d807f307e801186bd361168fbcd0f84323acbe4959"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-OPEN-ISSUES.json",
+      "sizeBytes": 639,
+      "sha256": "1c527f2dd8a3f72ffd6111a04ba7fc888e647418a1ce968a098ad5576923517c"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-REGRESSION-REPORT.md",
+      "sizeBytes": 2072,
+      "sha256": "e7b4ad6a9f02eee25a27a7d4030ab9ff40e54e3c0a2b03703a149caf61e47a63"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-SECURITY-REVIEW.md",
+      "sizeBytes": 2870,
+      "sha256": "9d48b40d1e4f7d02dd8c07e5a3bb1460e2f9f301e2d6975817d156f94021a3b2"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-TEST-RESULTS.json",
+      "sizeBytes": 2982,
+      "sha256": "1ffb5015715db822e1538675a1578f69b0e7d62bf927b98e44db084099765838"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-TEST-RESULTS.md",
+      "sizeBytes": 2174,
+      "sha256": "13e3ff2f09ab423f9da02271601cb5ec28357240febc61bd5fd4556883130d0b"
+    },
+    {
+      "path": "PHASE3-REPORTS\\PHASE3-TRACEABILITY-MATRIX.csv",
+      "sizeBytes": 6588,
+      "sha256": "dbe6a5ceb0793d5a7943c499b995b8765879344c547ab43e03d09078f4a1fe8b"
+    },
+    {
+      "path": "PHASE3-REPORTS\\README.md",
+      "sizeBytes": 1895,
+      "sha256": "99be30a0647cf688967927b89fd5dba15d1b6854646cb80d55ce3b9ff1feac61"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\build\\next-build-output.txt",
+      "sizeBytes": 4058,
+      "sha256": "05ec96bb28346641461f6a96911b8d1f3cd3e7ff86e8be712ee7887cdc4fe31f"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\database\\live-supabase-integration.txt",
+      "sizeBytes": 2670,
+      "sha256": "431be1593a0a9d523eb3adb01fe3d8f76c9976f36f10c6a98b44aee346568ab5"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\database\\local-supabase-check.txt",
+      "sizeBytes": 718,
+      "sha256": "c5e2a8cb3d86e7e7a0ce8defafda0f077207624605da9b4545cadecc62a26474"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\integration\\phase3-tests.txt",
+      "sizeBytes": 1932,
+      "sha256": "f3cca3ba468522eefcb2e3e1a40eefa9bc0f79f1e256a7198c201c6c0688a5da"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\regression\\phase1-2-regression-tests.txt",
+      "sizeBytes": 3908,
+      "sha256": "547b96f62eb02c784b69dcad32696634e678d521b4107739e9e7e1ae219a6eb4"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\security\\git-diff-check.txt",
+      "sizeBytes": 3320,
+      "sha256": "ba82d9402409062debbe944a1cb7abbaf000b7a90461dcbe67c2ca044da4e865"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\security\\phase3-security-tests.txt",
+      "sizeBytes": 1842,
+      "sha256": "75b49265d3ddd704efd59934e358037147c0e3d58384f9b9c837eea6e48261f8"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\smoke\\http-smoke.txt",
+      "sizeBytes": 568,
+      "sha256": "65f513ad4ead2e90b7d175bc1f372e3afe7055936a61aa7b703dddc48c6e3af8"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\smoke\\next-server.log",
+      "sizeBytes": 147,
+      "sha256": "4c39098be9546495381889edfcef441fac2b5560384b5a3d842fa6ac71e91e2f"
+    },
+    {
+      "path": "PHASE3-REPORTS\\evidence\\unit\\full-vitest-output.txt",
+      "sizeBytes": 10868,
+      "sha256": "6a77e752f5cf5840729bb0783052aaca5419b401c647fd8bfd0777e642d3f690"
+    }
+  ]
+}
