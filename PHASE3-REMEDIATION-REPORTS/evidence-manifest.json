@@ -1,0 +1,175 @@
+{
+  "generatedAt": "2026-12-13T12:51:48.354Z",
+  "algorithm": "sha256",
+  "entryCount": 21,
+  "entries": [
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\ACCEPTANCE-REPORT.json",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.492Z",
+      "exitCode": 0,
+      "sha256": "ee58f2db500f2f163015f90ea8a83fbfd40b0f97b8bb7a9df723d130922be903",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\ACCEPTANCE-REPORT.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.575Z",
+      "exitCode": 0,
+      "sha256": "a28901a527d9ed3134a8c120d6a17af0830a0dff6bff0c5f35c837ee705fbbac",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\DATABASE-MIGRATION-REVIEW.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:38.895Z",
+      "exitCode": 0,
+      "sha256": "1f13ba72039c0260d146604c06978d88f72c7c775194368d534a4e245bc6cfad",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\FAILURE-INJECTION-RESULTS.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.240Z",
+      "exitCode": 0,
+      "sha256": "5d88bab20c8017db85af217d955ea264852bbdb6d92b2bf6c86795d045c8d9f6",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\FINANCIAL-INTEGRITY-REPORT.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.091Z",
+      "exitCode": 0,
+      "sha256": "bd1430e6a14589f1215f97eb33a8a735d2f51ace8e49d61201c521247990046a",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\OPEN-ISSUES.json",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.422Z",
+      "exitCode": 0,
+      "sha256": "2620b37b05ddcdfe350fe8361b6a639b3255ff161c18f28ccb97e5d9611a01f3",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\REGRESSION-REPORT.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.171Z",
+      "exitCode": 0,
+      "sha256": "cbb130f7dc21fa4b4d35bd059964249d82f39343c9e25c0ff535427350f1ee52",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\REMEDIATION-PLAN.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:43:20.473Z",
+      "exitCode": 0,
+      "sha256": "32e98e741da9cc4e1f2c9abc391324ded076cfd5b85d46776cb4a855a0795f7b",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\ROOT-CAUSE-ANALYSIS.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:43:20.538Z",
+      "exitCode": 0,
+      "sha256": "fd24697d45c9f4d68b80fd4b5568a5c0288031883eb491f2a68a7a788aed0454",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\SECURITY-REVIEW.md",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:38.996Z",
+      "exitCode": 0,
+      "sha256": "027ef30ad16da5a77e65f6107b6587b0b666e982f07468861bb9894cff7b94f2",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\TEST-RESULTS.json",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:39.337Z",
+      "exitCode": 0,
+      "sha256": "36b9d286b72ec023916136736ef5c160495bb4b50e9c031b0c404e480785c9dc",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\TRACEABILITY-MATRIX.csv",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:38.709Z",
+      "exitCode": 0,
+      "sha256": "91b24e7f264649d4f621671d73713ad0cb8979d33460598c4e85a505bf7f8897",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\full-vitest-output.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:50:14.369Z",
+      "exitCode": 0,
+      "sha256": "8eb55306f649a43bc59fd48f6d105ca0d413feb3b0db0ae951c6382fc1688299",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\git-diff-check.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:08.440Z",
+      "exitCode": 0,
+      "sha256": "a4a14c0c960db5431da8bcf475e5254a06078abab8eee94ccbab3dd985cca47d",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\live-supabase-integration.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:50:41.724Z",
+      "exitCode": 0,
+      "sha256": "5e7206f467cca17333f889323be7664e3d554e992364bf3941640ff92efa8683",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\next-build-output.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:51:08.211Z",
+      "exitCode": 0,
+      "sha256": "8812c059775df6f42e10ba0438c2323dd8998394feccff728b2ffbe67628bd11",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\phase1-2-regression.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:50:25.872Z",
+      "exitCode": 0,
+      "sha256": "d904e242187e95a17cbb54fad7bf4b6e90d204f7be78be6d796d93a32bc5d694",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\phase3-tests.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:50:18.057Z",
+      "exitCode": 0,
+      "sha256": "d4d5a9a79652533f997efe893102f8e02d32c6edd6eb14f4aca608b08f7a0136",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\security-tests.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:50:22.153Z",
+      "exitCode": 0,
+      "sha256": "db8820e502848e5c5f49bc8ff87b40b2c2ce3a0587d9863512a8ca1e667a3821",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\supabase-migration-up.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:47:18.241Z",
+      "exitCode": 0,
+      "sha256": "9bb703fcf0813bb4603251e5f28253c2887015935b939ce379f1917642b2d7b0",
+      "resultClassification": "REPORT_ARTIFACT"
+    },
+    {
+      "filename": "PHASE3-REMEDIATION-REPORTS\\evidence\\tsc-output.txt",
+      "commandExecuted": "Generated remediation report/artifact",
+      "executedAt": "2026-12-13T12:49:14.141Z",
+      "exitCode": 0,
+      "sha256": "cfcf10f7866d51790e493100a3bf9fbb0dd6005478c463ad1e9bab6e68220adb",
+      "resultClassification": "REPORT_ARTIFACT"
+    }
+  ]
+}

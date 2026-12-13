@@ -46,6 +46,25 @@ describe('Phase 3: Model Routing, Client Override Protection & Bounded Retries (
     expect(routing.assignments.repair.benchmarkStatus).toBe('unbenchmarked_configurable_default');
   });
 
+  it('marks benchmarkStatus as unbenchmarked_override when env overrides stage models away from benchmark-approved defaults', () => {
+    const overridden = getModelRoutingConfiguration({
+      NODE_ENV: 'test',
+      GEMINI_STAGE1_MODEL: 'gemini-3.5-flash-lite',
+      GEMINI_STAGE3_MODEL: 'gemini-3.8-flash',
+    } as ServerEnv);
+
+    expect(overridden.assignments.stage1_understanding.modelId).toBe('gemini-3.5-flash-lite');
+    expect(overridden.assignments.stage1_understanding.benchmarkStatus).toBe('unbenchmarked_override');
+    expect(overridden.assignments.stage2_prompt_synthesis.modelId).toBe('gemini-3.8-flash');
+    expect(overridden.assignments.stage2_prompt_synthesis.benchmarkStatus).toBe('benchmarked_approved');
+    expect(overridden.assignments.stage3_site_planning.modelId).toBe('gemini-3.8-flash');
+    expect(overridden.assignments.stage3_site_planning.benchmarkStatus).toBe('unbenchmarked_override');
+    expect(overridden.assignments.stage4_section_generation.modelId).toBe('gemini-3.5-flash-lite');
+    expect(overridden.assignments.stage4_section_generation.benchmarkStatus).toBe('benchmarked_approved');
+    expect(overridden.assignments.stage5_assembly.benchmarkStatus).toBe('deterministic');
+    expect(overridden.assignments.stage5_assembly.modelId).toBeNull();
+  });
+
   it('rejects unrecognized or non-Gemini model overrides cleanly without exposing secrets', () => {
     const fakeEnv = {
       NODE_ENV: 'test',

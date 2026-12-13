@@ -21,7 +21,11 @@ export interface StageModelAssignment {
   executionMode: 'gemini_ai' | 'deterministic_workflow';
   modelId: string | null;
   thinkingLevel: ThinkingLevel | null;
-  benchmarkStatus: 'benchmarked_approved' | 'unbenchmarked_configurable_default' | 'deterministic';
+  benchmarkStatus:
+    | 'benchmarked_approved'
+    | 'unbenchmarked_override'
+    | 'unbenchmarked_configurable_default'
+    | 'deterministic';
   allowFallback: false;
 }
 
@@ -187,10 +191,17 @@ export function getModelRoutingConfiguration(envOverride?: ServerEnv): ModelRout
   }
 
   const buildAssignment = (
-    stage: AiRoutedOperationKey,
-    benchmarkStatus: StageModelAssignment['benchmarkStatus']
+    stage: AiRoutedOperationKey
   ): StageModelAssignment => {
     const modelId = resolvedModels[stage];
+    let benchmarkStatus: StageModelAssignment['benchmarkStatus'];
+    if (stage === 'edit' || stage === 'repair') {
+      benchmarkStatus = 'unbenchmarked_configurable_default';
+    } else if (modelId === DEFAULT_STAGE_MODELS[stage]) {
+      benchmarkStatus = 'benchmarked_approved';
+    } else {
+      benchmarkStatus = 'unbenchmarked_override';
+    }
     return {
       stage,
       responsibility: STAGE_RESPONSIBILITIES[stage],
@@ -206,10 +217,10 @@ export function getModelRoutingConfiguration(envOverride?: ServerEnv): ModelRout
     configVersion: GENERATION_MODEL_CONFIG_VERSION,
     provider: 'google-gemini',
     assignments: {
-      stage1_understanding: buildAssignment('stage1_understanding', 'benchmarked_approved'),
-      stage2_prompt_synthesis: buildAssignment('stage2_prompt_synthesis', 'benchmarked_approved'),
-      stage3_site_planning: buildAssignment('stage3_site_planning', 'benchmarked_approved'),
-      stage4_section_generation: buildAssignment('stage4_section_generation', 'benchmarked_approved'),
+      stage1_understanding: buildAssignment('stage1_understanding'),
+      stage2_prompt_synthesis: buildAssignment('stage2_prompt_synthesis'),
+      stage3_site_planning: buildAssignment('stage3_site_planning'),
+      stage4_section_generation: buildAssignment('stage4_section_generation'),
       stage5_assembly: {
         stage: 'stage5_assembly',
         responsibility: STAGE_RESPONSIBILITIES.stage5_assembly,
@@ -219,8 +230,8 @@ export function getModelRoutingConfiguration(envOverride?: ServerEnv): ModelRout
         benchmarkStatus: 'deterministic',
         allowFallback: false,
       },
-      edit: buildAssignment('edit', 'unbenchmarked_configurable_default'),
-      repair: buildAssignment('repair', 'unbenchmarked_configurable_default'),
+      edit: buildAssignment('edit'),
+      repair: buildAssignment('repair'),
     },
   };
 }

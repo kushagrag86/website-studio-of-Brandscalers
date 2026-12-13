@@ -1,100 +1,108 @@
-# Website Studio 2.0 (Presentation-Ready Vertical Slice)
+# Website Studio 2.0
 
-An intelligent, business-aware website-generation engine and component-composition pipeline built on validated structured data, strict schema boundaries, and the BrandScalers design library visual tokens.
+A multi-tenant business website builder powered by Next.js, Supabase, and structured Google Gemini AI generation with strict schema validation, immutable revision history, and fixed customer credit accounting.
 
 ---
 
-## 1. Quick Start
+## 1. Purpose & Supported Business Use Cases
+
+Website Studio 2.0 builds multi-page, section-driven business websites tailored to verified business profiles without allowing AI models to emit arbitrary code or fabricate business claims.
+
+Supported categories and goals include:
+- Retail stores, online catalogues, and ecommerce brands
+- Healthcare clinics and wellness practices
+- Restaurants, cafes, hospitality venues, and events
+- Local trades, service-area businesses, agencies, and professional services
+- Education providers, creators, portfolios, and nonprofits
+- Customer conversion paths strictly grounded in verified inputs: contact enquiries, phone calls, WhatsApp conversations, bookings, and physical locations
+
+---
+
+## 2. Production Architecture (Vercel + Supabase)
+
+- **Web & API Application:** Next.js App Router (targeted for Vercel hosting) with centralized Zod server environment validation (`src/lib/env.ts`), bounded 64 KB JSON parsing (`src/lib/http.ts`), and strict URL/action safety validation (`src/lib/url-safety.ts`).
+- **Authentication & Multi-Tenant Persistence:** Supabase Auth (`@supabase/ssr`) and Supabase PostgreSQL with forced Row-Level Security (`auth.uid() = user_id`), optimistic draft revision locking, immutable `website_revisions`, and per-user/IP rate limiting (`supabase/migrations/`).
+- **AI Provider (Gemini Only):** Google Gemini API via `@google/genai` with server-side model routing (`src/engine/generation/model-routing.ts`) and bounded retry/backoff/timeout handling (`src/engine/generation/retry-policy.ts`). No third-party AI fallback providers or silent cross-model switching are used.
+- **UI & Design Tokens:** Scoped `.bs` component renderer supporting 12 schema-validated core section components across responsive viewports (`WebsiteRenderer.tsx`).
+
+---
+
+## 3. Five-Stage Generation Pipeline & Model Allocation
+
+Every website build runs through an explicit five-stage workflow:
+
+| Stage | Responsibility | Server Assignment | Approval Status |
+|---|---|---|---|
+| Stage 1 | Business understanding & verified fact extraction | `gemini-3.8-flash` (`low` thinking) | Benchmark-approved |
+| Stage 2 | Generation brief & conversion prompt synthesis | `gemini-3.8-flash` (`low` thinking) | Benchmark-approved |
+| Stage 3 | Structured site plan & page/section allocation | `gemini-3.5-flash-lite` (`minimal` thinking) | Benchmark-approved |
+| Stage 4 | Strict schema-validated section content generation | `gemini-3.5-flash-lite` (`minimal` thinking) | Benchmark-approved |
+| Stage 5 | Deterministic website assembly, completeness gate & QA | Deterministic workflow (no AI call) | Deterministic |
+| Edit / Repair | Targeted single-section edits & bounded repair | Configurable (`GEMINI_EDIT_MODEL` / `GEMINI_REPAIR_MODEL`, default `gemini-3.5-flash-lite`) | Unbenchmarked configurable default |
+
+### Static Reusable-Template Fallback
+When a customer selects the static template mode (or when explicit fallback recovery is requested after an AI failure), `static-fallback.ts` assembles a complete multi-page website exclusively from verified customer details and supplied assets without fabricating testimonials, ratings, credentials, opening hours, addresses, or phone numbers.
+
+---
+
+## 4. Customer Credit Policy & Internal Accounting Separation
+
+Customer credit rules are fixed and completely independent of AI token counts or provider billing:
+
+| Operation | Customer Credits |
+|---|---:|
+| New verified account grant | `+1,000` credits |
+| Successful AI website build (`/api/generate`) | `250` credits |
+| Successful AI section edit (`/api/edit`) | `2` credits |
+| Complete static reusable-template build | `0` credits |
+| Failed AI build or edit | `0` credits (reserved credits refunded automatically) |
+
+AI builds and edits settle website revisions, credit commits, and generation state updates atomically in PostgreSQL (`finalize_generation_settlement`). Server-side AI telemetry (`ai_usage_events`), provider expenditure records (`ai_cost_events`), stage audit events (`generation_stage_events`), and reconciliation findings (`generation_reconciliation_findings`) remain strictly internal behind `service_role` database access and are never exposed in customer APIs or browser state.
+
+---
+
+## 5. Local Development Setup
 
 ### Prerequisites
-- Node.js `v20+` (verified on Node `v24.20.0` and npm `11.19.0`)
-- Optional: `GEMINI_API_KEY` for live AI generation with `gemini-3` and `gemini-3.1-flash-lite`. (If omitted, the engine runs completely offline with verified benchmark fixtures).
+- Node.js `v20+`
+- Docker Desktop + Supabase CLI (for local PostgreSQL integration testing)
+- Environment file copied from `.env.example`
 
-### Installation & Run
-```bash
-# 1. Install dependencies
+```powershell
+# Install dependencies
 npm install
 
-# 2. Configure environment (optional)
-cp .env.example .env
-
-# 3. Run automated tests
-npm test
-
-# 4. Start local development server
+# Start local development server (offline in-memory mode when authorized via .env)
 npm run dev
+
+# Start local Supabase stack and apply migrations
+npx supabase start
+npx supabase migration up
 ```
 
-Visit [http://localhost:3000](http://localhost:3000) to view the generator and live preview.
+---
+
+## 6. Testing & Verification Commands
+
+```powershell
+# TypeScript typecheck
+npx tsc --noEmit
+
+# Full offline Vitest unit, schema, security, and failure-injection suite
+npm test
+
+# Production Next.js build check
+npm run build
+
+# Live local Supabase PostgreSQL integration suite
+npx supabase status -o env
+# Export RUN_LOCAL_SUPABASE_TESTS=true, LOCAL_SUPABASE_URL, LOCAL_SUPABASE_ANON_KEY, LOCAL_SUPABASE_SERVICE_ROLE_KEY
+npx vitest run tests/integration/supabase.local.spec.ts
+```
 
 ---
 
-## 2. Architecture & Design Principles
+## 7. Current Status & Limitations
 
-1. **AI Plans & Selects, Deterministic Code Validates & Renders:**  
-   The model never writes arbitrary React or HTML code. It outputs structured JSON conforming to strict Zod schemas (`BusinessProfile`, `SitePlan`, `WebsiteDocument`).
-2. **Strict 250-Credit Guard:**  
-   Every AI build tracks token consumption against a 250-credit ceiling. Generations exceeding the budget are blocked before API dispatch. Failed builds are charged 0 credits.
-3. **Reusable Design Tokens:**  
-   Tokens compile into CSS custom properties and data attributes on a scoped `.bs` container, preserving 100% visual fidelity to the BrandScalers library with zero CSS leakage into builder UI.
-4. **Isolated from Production Studio:**  
-   Zero mutation to existing databases or production workflows. Documented adapter ready for Studio integration behind a feature flag.
-
----
-
-## 3. Supported Core Components (12 Manifest Pieces)
-
-- `site-header`
-- `hero-split`
-- `hero-centered`
-- `service-grid`
-- `feature-row`
-- `testimonial-list`
-- `faq-accordion`
-- `gallery-grid`
-- `call-to-action`
-- `contact-form`
-- `location-hours`
-- `site-footer`
-
----
-
-## 4. Future Studio Integration Contract
-
-The standalone engine exposes a clean boundary interface (`src/engine/export/`):
-- `createBusinessProfile(input)`
-- `planWebsite(profile)`
-- `generateWebsite(plan, options)`
-- `validateWebsiteDocument(document)`
-- `renderWebsite(document)`
-- `editWebsiteSection(document, sectionId, patch)`
-- `runWebsiteQA(document)`
-- `exportWebsiteDocument(document)`
-
-Schema version: `1.0`. All payloads are JSON serializable.
-
----
-
-## 5. Reviewer Presentation Walkthrough
-
-Follow these steps to demonstrate all capabilities during review:
-
-1. **Explore Benchmark Archetypes:**
-   - Click `🏥 Dental Clinic` to inspect trust-focused clinical layout with `Warm clinic` preset and Figtree typography.
-   - Click `🏺 Concept Shop` to view high-aesthetic editorial layout with `Quiet luxury` preset and Cormorant Garamond typography.
-   - Click `💻 Tech Agency` to see high-impact dark theme layout with `Dark premium` preset.
-2. **Test Responsive Viewports:**
-   - In the top toolbar, switch between `🖥️ Desktop`, `📱 768px (Tablet)`, `📱 390px (Mobile)`, and `📱 360px (Compact Mobile)`. Notice clean wrapping without horizontal overflow.
-3. **Multi-Page Navigation:**
-   - Use the subbar or the site header to navigate between `/home`, `/about`, `/services`, and `/contact`. Notice active indicators and consistent tokens.
-4. **Interactive Contact Form & CTAs:**
-   - Navigate to `/contact`, enter test data, and submit. Observe truthful demo feedback ("No emails were dispatched. Demo Mode").
-   - Click any CTA button to observe action dispatching toast.
-5. **In-Place Section Editing:**
-   - Click `✏️ Edit Section` in the toolbar. Select a section, change its headline or lead copy, toggle its card style (`flat`, `outlined`, `raised`, `tinted`), or toggle visibility. Notice the preview updates live while other sections remain strictly bitwise identical (0 credits charged).
-6. **Deterministic QA Engine:**
-   - Click `🔍 Run QA` in the toolbar. Review the 10 automated checks (schema, single H1, broken links, budget cap, demo disclosure) and verify the 100% score and GO verdict.
-7. **Generate New Site:**
-   - Click `✨ New AI Build`. Enter a custom brief and click `🚀 Generate Website` to watch the site plan and sections generate within the 250-credit guard.
-8. **Export Integration Bundle:**
-   - Click `📦 Export` to inspect the portable JSON contract ready for production Website Studio adoption.
+- Core security boundaries, authentication, multi-tenant PostgreSQL persistence, atomic AI generation/edit settlement, internal accounting isolation, and automated test suites are implemented up through Phase 3.
+- Customer asset uploads, form enquiry delivery, website publishing/custom domains, and production deployment remain scheduled for upcoming phases and are not yet enabled for production use.

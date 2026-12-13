@@ -24,6 +24,7 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
       '202612070004_rate_limits.sql',
       '202612070005_audit_hardening.sql',
       '202612120001_phase3_generation_accounting.sql',
+      '202612130001_phase3_integrity_remediation.sql',
     ]);
   });
 
@@ -97,5 +98,16 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
     expect(phase3Sql).toContain('revoke all on public.ai_cost_events from public, anon, authenticated;');
     expect(phase3Sql).toContain('revoke all on public.generation_stage_events from public, anon, authenticated;');
     expect(phase3Sql).toContain('revoke all on public.generation_reconciliation_findings from public, anon, authenticated;');
+
+    const remediationSql = (
+      migrations.find((m) => m.file === '202612130001_phase3_integrity_remediation.sql')?.sql ?? ''
+    ).toLowerCase();
+    expect(remediationSql).toContain('prevent_immutable_accounting_delete');
+    expect(remediationSql).toContain('on delete restrict');
+    expect(remediationSql).toContain('on delete set null');
+    expect(remediationSql).toContain('revoke delete, truncate on public.ai_usage_events from public, anon, authenticated, service_role;');
+    expect(remediationSql).toContain('function public.finalize_generation_settlement');
+    expect(remediationSql).toContain('function public.transition_generation_run_state');
+    expect(remediationSql).toContain('function public.purge_archived_accounting_before');
   });
 });

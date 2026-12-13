@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import type { BusinessProfile } from '@/engine/schemas/business-profile';
+import type { WebsiteDocument } from '@/engine/schemas/website-document';
 import type {
   AiCostEventInput,
   AiCostEventRecord,
@@ -14,6 +16,13 @@ import type {
 import { getServerEnv } from '@/lib/env';
 import { HttpRequestError } from '@/lib/http';
 import { isLocalMemoryPersistenceAuthorized } from '@/lib/persistence';
+import { LocalMemoryWorkspaceStore } from '@/lib/persistence/local-memory-store';
+import type { WorkspaceRepository } from '@/lib/persistence/repository';
+import {
+  FIXED_OPERATION_CREDIT_COSTS,
+  type ProjectRecord,
+  type WebsiteRevisionRecord,
+} from '@/lib/persistence/types';
 import { createSupabaseAdminClient, isSupabaseAdminConfigured } from '@/lib/supabase/admin';
 import type { CookieAdapterTarget } from '@/lib/supabase/server';
 
@@ -73,6 +82,70 @@ export interface CreateGenerationRunResult {
   replayed: boolean;
 }
 
+export interface FinalizeSettlementInput {
+  runId: string;
+  userId: string;
+  expectedFromState: GenerationRunState;
+  targetFinalState: 'SUCCEEDED' | 'STATIC_FALLBACK_SUCCEEDED';
+  changeSource: 'ai_build' | 'ai_edit' | 'static_fallback';
+  document: WebsiteDocument;
+  stage: string;
+  projectId?: string | null;
+  newProjectName?: string | null;
+  newProjectSlug?: string | null;
+  businessProfile?: BusinessProfile | null;
+  expectedActiveRevisionId?: string | null;
+  creditTransactionId?: string | null;
+  diagnosticsJson?: Record<string, unknown> | null;
+}
+
+export interface FinalizeSettlementResult {
+  project: ProjectRecord;
+  revision: WebsiteRevisionRecord;
+  creditTransactionStatus: 'reserved' | 'committed' | 'rolled_back' | 'none';
+  balance: number;
+  run: GenerationRunRecord;
+}
+
+export interface TestAccountingFailureHooks {
+  beforeStageEventInsert?: (ctx: {
+    runId: string;
+    toState: GenerationRunState;
+    stage: string;
+  }) => void | Promise<void>;
+  beforeRevisionInsertInSettlement?: (ctx: FinalizeSettlementInput) => void | Promise<void>;
+  beforeCreditCommitInSettlement?: (ctx: FinalizeSettlementInput) => void | Promise<void>;
+  beforeRunFinalizeInSettlement?: (ctx: FinalizeSettlementInput) => void | Promise<void>;
+  beforeStageEventInSettlement?: (ctx: FinalizeSettlementInput) => void | Promise<void>;
+  beforeReconciliationInsert?: () => void | Promise<void>;
+}
+
+let activeTestFailureHooks: TestAccountingFailureHooks | null = null;
+
+/**
+ * Registers deterministic failure-injection hooks for automated repository-boundary tests.
+ * Unconditionally blocked in NODE_ENV=production.
+ */
+export function setTestAccountingFailureHooks(hooks: TestAccountingFailureHooks | null): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Test failure-injection hooks are strictly forbidden in production.');
+  }
+  activeTestFailureHooks = hooks;
+}
+
+async function runTestFailureHook<K extends keyof TestAccountingFailureHooks>(
+  key: K,
+  ...args: Parameters<NonNullable<TestAccountingFailureHooks[K]>>
+): Promise<void> {
+  if (process.env.NODE_ENV === 'production' || !activeTestFailureHooks) {
+    return;
+  }
+  const fn = activeTestFailureHooks[key];
+  if (typeof fn === 'function') {
+    await (fn as (...a: unknown[]) => unknown)(...args);
+  }
+}
+
 export interface GenerationAccountingRepository {
   createOrReplayRun(input: CreateGenerationRunInput): Promise<CreateGenerationRunResult>;
   getRunById(runId: string): Promise<GenerationRunRecord | null>;
@@ -89,6 +162,10 @@ export interface GenerationAccountingRepository {
     safeErrorMessage?: string | null;
     diagnosticsJson?: Record<string, unknown> | null;
   }): Promise<GenerationRunRecord>;
+  finalizeSettlement(
+    input: FinalizeSettlementInput,
+    workspaceRepo: WorkspaceRepository
+  ): Promise<FinalizeSettlementResult>;
   recordUsageEvent(input: AiUsageEventInput): Promise<AiUsageEventRecord>;
   recordCostEvent(input: AiCostEventInput): Promise<AiCostEventRecord>;
   recordReconciliationFindings(findings: ReconciliationFindingInput[]): Promise<ReconciliationFindingRecord[]>;
@@ -100,7 +177,7 @@ export interface GenerationAccountingRepository {
 function mapRunRow(row: Record<string, unknown>): GenerationRunRecord {
   return {
     id: String(row.id),
-    userId: String(row.user_id),
+    userId: row.user_id ? String(row.user_id) : null,
     projectId: row.project_id ? String(row.project_id) : null,
     revisionId: row.revision_id ? String(row.revision_id) : null,
     creditTransactionId: row.credit_transaction_id ? String(row.credit_transaction_id) : null,
@@ -289,6 +366,9 @@ export class LocalMemoryGenerationAccountingStore implements GenerationAccountin
       params.toState === 'CANCELLED' ||
       params.toState === 'REFUNDED';
 
+    const previousRunSnapshot = structuredClone(run);
+    const previousStageLen = this.stageEvents.length;
+
     const updated: GenerationRunRecord = {
       ...run,
       state: params.toState,
@@ -302,21 +382,207 @@ export class LocalMemoryGenerationAccountingStore implements GenerationAccountin
       completedAt: isTerminal ? now : run.completedAt,
       updatedAt: now,
     };
-    this.runs.set(updated.id, structuredClone(updated));
 
-    this.stageEvents.push({
-      id: crypto.randomUUID(),
-      generationRunId: updated.id,
-      fromState,
-      toState: params.toState,
-      stage: params.stage,
-      status: params.status,
-      errorCode: params.errorCode ?? null,
-      diagnosticsJson: params.diagnosticsJson ?? null,
-      createdAt: now,
-    });
+    try {
+      this.runs.set(updated.id, structuredClone(updated));
 
-    return structuredClone(updated);
+      await runTestFailureHook('beforeStageEventInsert', {
+        runId: updated.id,
+        toState: params.toState,
+        stage: params.stage,
+      });
+
+      this.stageEvents.push({
+        id: crypto.randomUUID(),
+        generationRunId: updated.id,
+        fromState,
+        toState: params.toState,
+        stage: params.stage,
+        status: params.status,
+        errorCode: params.errorCode ?? null,
+        diagnosticsJson: params.diagnosticsJson ?? null,
+        createdAt: now,
+      });
+
+      return structuredClone(updated);
+    } catch (err) {
+      // Roll back generation_runs state mutation cleanly when stage-event audit fails
+      this.runs.set(previousRunSnapshot.id, previousRunSnapshot);
+      this.stageEvents.length = previousStageLen;
+      throw err;
+    }
+  }
+
+  async finalizeSettlement(
+    input: FinalizeSettlementInput,
+    workspaceRepo: WorkspaceRepository
+  ): Promise<FinalizeSettlementResult> {
+    const run = this.runs.get(input.runId);
+    if (!run || run.userId !== input.userId) {
+      throw new HttpRequestError(404, 'GENERATION_RUN_NOT_FOUND', 'Generation run not found.');
+    }
+
+    if (run.state !== input.expectedFromState) {
+      throw new HttpRequestError(
+        409,
+        'CONCURRENT_GENERATION_STATE_CONFLICT',
+        `Generation run state expected ${input.expectedFromState} but found ${run.state}.`
+      );
+    }
+
+    assertValidStateTransition(run.state, input.targetFinalState);
+
+    const runSnapshot = structuredClone(run);
+    const stageLenSnapshot = this.stageEvents.length;
+    const underlyingLocalWorkspace =
+      workspaceRepo instanceof LocalMemoryWorkspaceStore
+        ? workspaceRepo
+        : Object.getPrototypeOf(workspaceRepo) instanceof LocalMemoryWorkspaceStore
+          ? (Object.getPrototypeOf(workspaceRepo) as LocalMemoryWorkspaceStore)
+          : null;
+    const workspaceSnapshot =
+      workspaceRepo instanceof LocalMemoryWorkspaceStore
+        ? workspaceRepo.exportTransactionSnapshot()
+        : underlyingLocalWorkspace
+          ? underlyingLocalWorkspace.exportTransactionSnapshot()
+          : null;
+
+    try {
+      let targetProject: ProjectRecord;
+      if (input.projectId) {
+        const detail = await workspaceRepo.getProjectDetail(input.userId, input.projectId);
+        if (!detail) {
+          throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+        }
+        targetProject = detail.project;
+      } else {
+        targetProject = await workspaceRepo.createProject({
+          userId: input.userId,
+          name: input.newProjectName?.trim() || 'Generated Website',
+          slug: input.newProjectSlug ?? undefined,
+          businessProfile: input.businessProfile ?? null,
+        });
+      }
+
+      const patchedDoc: WebsiteDocument = {
+        ...input.document,
+        projectId: targetProject.id,
+      };
+
+      await runTestFailureHook('beforeRevisionInsertInSettlement', input);
+
+      const savedRevision = await workspaceRepo.createRevision({
+        userId: input.userId,
+        projectId: targetProject.id,
+        document: patchedDoc,
+        changeSource: input.changeSource,
+        expectedActiveRevisionId: input.projectId ? input.expectedActiveRevisionId : undefined,
+        businessProfile: input.businessProfile ?? undefined,
+      });
+
+      await runTestFailureHook('beforeCreditCommitInSettlement', input);
+
+      let creditStatus: FinalizeSettlementResult['creditTransactionStatus'] = 'none';
+      let balance = 0;
+
+      if (input.targetFinalState === 'SUCCEEDED') {
+        if (!input.creditTransactionId) {
+          throw new HttpRequestError(
+            409,
+            'CREDIT_SETTLEMENT_ERROR',
+            'creditTransactionId is required for SUCCEEDED settlement.'
+          );
+        }
+        const expectedCost =
+          run.operationType === 'ai_edit'
+            ? FIXED_OPERATION_CREDIT_COSTS.ai_edit
+            : FIXED_OPERATION_CREDIT_COSTS.ai_build;
+        const summaryBefore = await workspaceRepo.getCreditSummary(input.userId);
+        const reservedTx = summaryBefore.transactions.find((t) => t.id === input.creditTransactionId);
+        if (
+          !reservedTx ||
+          reservedTx.status !== 'reserved' ||
+          reservedTx.creditsDelta !== -expectedCost
+        ) {
+          throw new HttpRequestError(
+            409,
+            'CREDIT_SETTLEMENT_ERROR',
+            'Reserved credit transaction is invalid for settlement.'
+          );
+        }
+        const commitRes = await workspaceRepo.commitCreditReservation({
+          userId: input.userId,
+          transactionId: input.creditTransactionId,
+        });
+        creditStatus = commitRes.transaction.status;
+        balance = commitRes.balance;
+      } else {
+        const summary = await workspaceRepo.getCreditSummary(input.userId);
+        balance = summary.account?.balance ?? 0;
+        if (input.creditTransactionId) {
+          const prevTx = summary.transactions.find((t) => t.id === input.creditTransactionId);
+          if (!prevTx || prevTx.status !== 'rolled_back') {
+            throw new HttpRequestError(
+              409,
+              'CREDIT_SETTLEMENT_ERROR',
+              'Static fallback settlement cannot proceed with an un-refunded reservation.'
+            );
+          }
+          creditStatus = prevTx.status;
+        }
+      }
+
+      await runTestFailureHook('beforeRunFinalizeInSettlement', input);
+
+      const now = new Date().toISOString();
+      const updatedRun: GenerationRunRecord = {
+        ...run,
+        state: input.targetFinalState,
+        projectId: targetProject.id,
+        revisionId: savedRevision.id,
+        completedAt: now,
+        updatedAt: now,
+      };
+      this.runs.set(updatedRun.id, structuredClone(updatedRun));
+
+      await runTestFailureHook('beforeStageEventInSettlement', input);
+
+      this.stageEvents.push({
+        id: crypto.randomUUID(),
+        generationRunId: updatedRun.id,
+        fromState: run.state,
+        toState: input.targetFinalState,
+        stage: input.stage,
+        status: 'succeeded',
+        errorCode: updatedRun.errorCode,
+        diagnosticsJson: input.diagnosticsJson ?? null,
+        createdAt: now,
+      });
+
+      const updatedDetail = await workspaceRepo.getProjectDetail(input.userId, targetProject.id);
+
+      return {
+        project: updatedDetail?.project ?? {
+          ...targetProject,
+          activeDraftRevisionId: savedRevision.id,
+        },
+        revision: savedRevision,
+        creditTransactionStatus: creditStatus,
+        balance,
+        run: structuredClone(updatedRun),
+      };
+    } catch (err) {
+      this.runs.set(runSnapshot.id, runSnapshot);
+      this.stageEvents.length = stageLenSnapshot;
+      if (workspaceSnapshot) {
+        if (workspaceRepo instanceof LocalMemoryWorkspaceStore) {
+          workspaceRepo.restoreTransactionSnapshot(workspaceSnapshot);
+        } else if (underlyingLocalWorkspace) {
+          underlyingLocalWorkspace.restoreTransactionSnapshot(workspaceSnapshot);
+        }
+      }
+      throw err;
+    }
   }
 
   async recordUsageEvent(input: AiUsageEventInput): Promise<AiUsageEventRecord> {
@@ -367,6 +633,7 @@ export class LocalMemoryGenerationAccountingStore implements GenerationAccountin
   async recordReconciliationFindings(
     findings: ReconciliationFindingInput[]
   ): Promise<ReconciliationFindingRecord[]> {
+    await runTestFailureHook('beforeReconciliationInsert');
     const created: ReconciliationFindingRecord[] = [];
     const now = new Date().toISOString();
     for (const f of findings) {
@@ -503,65 +770,139 @@ export class SupabaseGenerationAccountingStore implements GenerationAccountingRe
     diagnosticsJson?: Record<string, unknown> | null;
   }): Promise<GenerationRunRecord> {
     const admin = createSupabaseAdminClient();
-    const current = await this.getRunById(params.runId);
-    if (!current) {
-      throw new HttpRequestError(404, 'GENERATION_RUN_NOT_FOUND', 'Generation run not found.');
-    }
-    if (params.expectedFromState && current.state !== params.expectedFromState) {
-      throw new HttpRequestError(
-        409,
-        'CONCURRENT_GENERATION_STATE_CONFLICT',
-        `Generation run state expected ${params.expectedFromState} but found ${current.state}.`
-      );
-    }
-    if (params.toState !== current.state) {
-      assertValidStateTransition(current.state, params.toState);
-    }
-
-    const now = new Date().toISOString();
-    const isTerminal =
-      params.toState === 'SUCCEEDED' ||
-      params.toState === 'STATIC_FALLBACK_SUCCEEDED' ||
-      params.toState === 'FAILED' ||
-      params.toState === 'CANCELLED' ||
-      params.toState === 'REFUNDED';
-
-    let query = admin
-      .from('generation_runs')
-      .update({
-        state: params.toState,
-        ...(params.projectId !== undefined ? { project_id: params.projectId } : {}),
-        ...(params.revisionId !== undefined ? { revision_id: params.revisionId } : {}),
-        ...(params.creditTransactionId !== undefined
-          ? { credit_transaction_id: params.creditTransactionId }
-          : {}),
-        ...(params.errorCode !== undefined ? { error_code: params.errorCode } : {}),
-        ...(params.safeErrorMessage !== undefined ? { safe_error_message: params.safeErrorMessage } : {}),
-        ...(isTerminal ? { completed_at: now } : {}),
-      })
-      .eq('id', params.runId)
-      .eq('state', current.state);
-
-    const { data: updatedRow, error: updateErr } = await query.select('*').maybeSingle();
-    if (updateErr || !updatedRow) {
-      throw new HttpRequestError(
-        409,
-        'CONCURRENT_GENERATION_STATE_CONFLICT',
-        'Failed to transition generation run state cleanly.'
-      );
-    }
-
-    await admin.from('generation_stage_events').insert({
-      generation_run_id: params.runId,
-      from_state: current.state,
-      to_state: params.toState,
-      stage: params.stage,
-      status: params.status,
-      error_code: params.errorCode ?? null,
-      diagnostics_json: params.diagnosticsJson ?? null,
+    const { data, error } = await admin.rpc('transition_generation_run_state', {
+      p_run_id: params.runId,
+      p_to_state: params.toState,
+      p_stage: params.stage,
+      p_status: params.status,
+      p_expected_from_state: params.expectedFromState ?? null,
+      p_project_id: params.projectId ?? null,
+      p_set_project_id: params.projectId !== undefined,
+      p_revision_id: params.revisionId ?? null,
+      p_set_revision_id: params.revisionId !== undefined,
+      p_credit_transaction_id: params.creditTransactionId ?? null,
+      p_set_credit_transaction_id: params.creditTransactionId !== undefined,
+      p_error_code: params.errorCode ?? null,
+      p_set_error_code: params.errorCode !== undefined,
+      p_safe_error_message: params.safeErrorMessage ?? null,
+      p_set_safe_error_message: params.safeErrorMessage !== undefined,
+      p_diagnostics_json: params.diagnosticsJson ?? null,
     });
 
-    return mapRunRow(updatedRow as Record<string, unknown>);
+    if (error || !data) {
+      if (error?.code === 'P0002') {
+        throw new HttpRequestError(404, 'GENERATION_RUN_NOT_FOUND', 'Generation run not found.');
+      }
+      if (error?.code === '40001') {
+        throw new HttpRequestError(
+          409,
+          'CONCURRENT_GENERATION_STATE_CONFLICT',
+          'Generation run state changed concurrently before transition completed.'
+        );
+      }
+      if (error?.code === '22023') {
+        throw new HttpRequestError(
+          409,
+          'INVALID_GENERATION_STATE_TRANSITION',
+          'Requested generation run state transition is invalid.'
+        );
+      }
+      throw new HttpRequestError(
+        503,
+        'ACCOUNTING_UNAVAILABLE',
+        'Unable to persist atomic generation state and audit event.'
+      );
+    }
+
+    const row = Array.isArray(data) ? data[0] : data;
+    return mapRunRow(row as Record<string, unknown>);
+  }
+
+  async finalizeSettlement(
+    input: FinalizeSettlementInput,
+    _workspaceRepo: WorkspaceRepository
+  ): Promise<FinalizeSettlementResult> {
+    const admin = createSupabaseAdminClient();
+    const { data, error } = await admin.rpc('finalize_generation_settlement', {
+      p_run_id: input.runId,
+      p_user_id: input.userId,
+      p_expected_from_state: input.expectedFromState,
+      p_target_final_state: input.targetFinalState,
+      p_change_source: input.changeSource,
+      p_document_json: input.document,
+      p_stage: input.stage,
+      p_project_id: input.projectId ?? null,
+      p_new_project_name: input.newProjectName ?? null,
+      p_new_project_slug: input.newProjectSlug ?? null,
+      p_business_profile_json: input.businessProfile ?? null,
+      p_expected_active_revision_id: input.expectedActiveRevisionId ?? null,
+      p_credit_transaction_id: input.creditTransactionId ?? null,
+      p_diagnostics_json: input.diagnosticsJson ?? null,
+    });
+
+    if (error || !data || !Array.isArray(data) || data.length === 0) {
+      if (error?.code === '40001') {
+        throw new HttpRequestError(
+          409,
+          'REVISION_CONFLICT',
+          'Concurrent revision or state conflict prevented settlement.'
+        );
+      }
+      if (error?.code === 'P0002') {
+        throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project or credit transaction not found.');
+      }
+      if (error?.code === '23505') {
+        throw new HttpRequestError(409, 'SLUG_CONFLICT', 'A project with this slug already exists.');
+      }
+      if (error?.code === '22023') {
+        throw new HttpRequestError(409, 'CREDIT_SETTLEMENT_ERROR', 'Invalid settlement transaction state.');
+      }
+      throw new HttpRequestError(
+        503,
+        'CREDIT_SETTLEMENT_ERROR',
+        'Atomic settlement transaction failed; no revision or credit charge was committed.'
+      );
+    }
+
+    const row = data[0] as Record<string, unknown>;
+    const updatedRun = await this.getRunById(String(row.run_id));
+    if (!updatedRun) {
+      throw new HttpRequestError(503, 'ACCOUNTING_UNAVAILABLE', 'Settled generation run could not be loaded.');
+    }
+
+    return {
+      project: {
+        id: String(row.project_id),
+        userId: String(row.project_user_id),
+        name: String(row.project_name),
+        slug: String(row.project_slug),
+        businessProfile: (row.project_business_profile as BusinessProfile | null) ?? null,
+        status: String(row.project_status) as ProjectRecord['status'],
+        activeDraftRevisionId: row.project_active_draft_revision_id
+          ? String(row.project_active_draft_revision_id)
+          : null,
+        publishedRevisionId: row.project_published_revision_id
+          ? String(row.project_published_revision_id)
+          : null,
+        createdAt: String(row.project_created_at),
+        updatedAt: String(row.project_updated_at),
+      },
+      revision: {
+        id: String(row.revision_id),
+        projectId: String(row.project_id),
+        userId: String(row.project_user_id),
+        versionNumber: Number(row.revision_version_number),
+        document: row.revision_document_json as WebsiteDocument,
+        changeSource: String(row.revision_change_source) as WebsiteRevisionRecord['changeSource'],
+        isPublishedSnapshot: Boolean(row.revision_is_published_snapshot),
+        createdAt: String(row.revision_created_at),
+      },
+      creditTransactionStatus: String(
+        row.credit_status
+      ) as FinalizeSettlementResult['creditTransactionStatus'],
+      balance: Number(row.credit_balance),
+      run: updatedRun,
+    };
   }
 
   async recordUsageEvent(input: AiUsageEventInput): Promise<AiUsageEventRecord> {
@@ -645,6 +986,7 @@ export class SupabaseGenerationAccountingStore implements GenerationAccountingRe
   async recordReconciliationFindings(
     findings: ReconciliationFindingInput[]
   ): Promise<ReconciliationFindingRecord[]> {
+    await runTestFailureHook('beforeReconciliationInsert');
     if (findings.length === 0) return [];
     const admin = createSupabaseAdminClient();
     const { data, error } = await admin

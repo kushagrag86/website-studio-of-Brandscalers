@@ -1,0 +1,21 @@
+{
+  "openIssues": [
+    {
+      "id": "REM-OPEN-001",
+      "severity": "P3",
+      "category": "ProcessRecovery",
+      "status": "DOCUMENTED_FOR_ADMIN_CRON",
+      "title": "recoverAbandonedGenerationRun() exists as a verified server helper without a scheduled worker cron",
+      "description": "Interrupted non-terminal runs can be deterministically refunded via recoverAbandonedGenerationRun(), which requires an external scheduler/operator trigger in later deployment setup.",
+      "mitigation": "Manual/cron invocation safely recovers any stale non-terminal run idempotently."
+    },
+    {
+      "id": "REM-OPEN-002",
+      "severity": "P2",
+      "category": "Verification",
+      "status": "DEFERRED_BY_POLICY",
+      "title": "Live Gemini API calls skipped by remediation policy",
+      "description": "Real external Gemini quota consumption was prohibited during remediation; deterministic mocked transports verified pipeline execution."
+    }
+  ]
+}

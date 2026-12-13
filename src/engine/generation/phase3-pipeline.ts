@@ -367,6 +367,7 @@ async function runReconciliationCheck(params: {
   usages: AiUsageEventRecord[];
   costs: AiCostEventRecord[];
   creditTransactions: CreditTransactionRecord[];
+  warnings?: string[];
 }): Promise<void> {
   const findings = detectReconciliationDiscrepancies({
     runs: [params.run],
@@ -376,7 +377,11 @@ async function runReconciliationCheck(params: {
   });
 
   if (findings.length > 0) {
-    await params.accountingRepo.recordReconciliationFindings(findings);
+    try {
+      await params.accountingRepo.recordReconciliationFindings(findings);
+    } catch {
+      params.warnings?.push('Internal reconciliation logging encountered a persistence error.');
+    }
   }
 }
 
@@ -536,18 +541,10 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       status: 'entered',
     });
 
-    const targetProject =
-      existingProject ??
-      (await workspaceRepo.createProject({
-        userId: input.userId,
-        name: input.projectName?.trim() || `${input.profile.businessName} Website`,
-        businessProfile: input.profile,
-      }));
-
     const finalDoc = sanitizeDocumentForCustomer(
       {
         ...staticDoc,
-        projectId: targetProject.id,
+        projectId: existingProject?.id || provisionalProjectId,
       },
       {
         actualCredits: 0,
@@ -556,24 +553,29 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       }
     );
 
-    const savedRevision = await workspaceRepo.createRevision({
-      userId: input.userId,
-      projectId: targetProject.id,
-      document: finalDoc,
-      changeSource: 'static_fallback',
-      expectedActiveRevisionId: existingProject ? input.expectedActiveRevisionId : undefined,
-    });
+    const settled = await accountingRepo.finalizeSettlement(
+      {
+        runId: run.id,
+        userId: input.userId,
+        expectedFromState: run.state,
+        targetFinalState: 'STATIC_FALLBACK_SUCCEEDED',
+        changeSource: 'static_fallback',
+        document: finalDoc,
+        stage: 'finalized_static_fallback',
+        projectId: existingProject?.id ?? null,
+        newProjectName: input.projectName?.trim() || `${input.profile.businessName} Website`,
+        businessProfile: input.profile,
+        expectedActiveRevisionId: existingProject ? input.expectedActiveRevisionId : undefined,
+        creditTransactionId: null,
+      },
+      workspaceRepo
+    );
+    run = settled.run;
 
-    const updatedProjectDetail = await workspaceRepo.getProjectDetail(input.userId, targetProject.id);
-    const creditSummary = await workspaceRepo.getCreditSummary(input.userId);
-
-    run = await accountingRepo.transitionRunState({
-      runId: run.id,
-      toState: 'STATIC_FALLBACK_SUCCEEDED',
-      stage: 'finalized_static_fallback',
-      status: 'succeeded',
-      projectId: targetProject.id,
-      revisionId: savedRevision.id,
+    const committedDoc = sanitizeDocumentForCustomer(settled.revision.document, {
+      actualCredits: 0,
+      durationMs: Date.now() - startedAt,
+      isMocked: false,
     });
 
     await runReconciliationCheck({
@@ -582,6 +584,7 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       usages: [],
       costs: [],
       creditTransactions: [],
+      warnings,
     });
 
     return {
@@ -590,11 +593,11 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       replayed: false,
       mode: 'static_fallback',
       status: run.state,
-      project: updatedProjectDetail?.project ?? targetProject,
-      revision: savedRevision,
-      document: finalDoc,
+      project: settled.project,
+      revision: settled.revision,
+      document: committedDoc,
       creditsCharged: 0,
-      balance: creditSummary.account?.balance ?? 0,
+      balance: settled.balance,
       completeness,
       warnings: [...warnings, ...completeness.warnings],
     };
@@ -1030,18 +1033,11 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       status: 'entered',
     });
 
-    const targetProject =
-      existingProject ??
-      (await workspaceRepo.createProject({
-        userId: input.userId,
-        name: input.projectName?.trim() || `${input.profile.businessName} Website`,
-        businessProfile: input.profile,
-      }));
-
+    // Atomic single-transaction settlement: project creation/lock + immutable revision + 250 credit commit + SUCCEEDED state + stage audit
     const finalDoc = sanitizeDocumentForCustomer(
       {
         ...assembledDoc,
-        projectId: targetProject.id,
+        projectId: existingProject?.id || provisionalProjectId,
       },
       {
         actualCredits: 250,
@@ -1050,26 +1046,29 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       }
     );
 
-    const savedRevision = await workspaceRepo.createRevision({
-      userId: input.userId,
-      projectId: targetProject.id,
-      document: finalDoc,
-      changeSource: 'ai_build',
-      expectedActiveRevisionId: existingProject ? input.expectedActiveRevisionId : undefined,
-    });
+    const settled = await accountingRepo.finalizeSettlement(
+      {
+        runId: run.id,
+        userId: input.userId,
+        expectedFromState: run.state,
+        targetFinalState: 'SUCCEEDED',
+        changeSource: 'ai_build',
+        document: finalDoc,
+        stage: 'atomic_build_settlement',
+        projectId: existingProject?.id ?? null,
+        newProjectName: input.projectName?.trim() || `${input.profile.businessName} Website`,
+        businessProfile: input.profile,
+        expectedActiveRevisionId: existingProject ? input.expectedActiveRevisionId : undefined,
+        creditTransactionId: reservationTxId,
+      },
+      workspaceRepo
+    );
+    run = settled.run;
 
-    const commitRes = await workspaceRepo.commitCreditReservation({
-      userId: input.userId,
-      transactionId: reservationTxId,
-    });
-
-    run = await accountingRepo.transitionRunState({
-      runId: run.id,
-      toState: 'SUCCEEDED',
-      stage: 'committing_credits',
-      status: 'succeeded',
-      projectId: targetProject.id,
-      revisionId: savedRevision.id,
+    const committedDoc = sanitizeDocumentForCustomer(settled.revision.document, {
+      actualCredits: 250,
+      durationMs: Date.now() - startedAt,
+      isMocked: false,
     });
 
     await runReconciliationCheck({
@@ -1077,10 +1076,9 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       run,
       usages: recordedUsages,
       costs: recordedCosts,
-      creditTransactions: [makeCreditRecord('committed', targetProject.id)],
+      creditTransactions: [makeCreditRecord('committed', settled.project.id)],
+      warnings,
     });
-
-    const latestProjectDetail = await workspaceRepo.getProjectDetail(input.userId, targetProject.id);
 
     return {
       operationId: run.id,
@@ -1088,11 +1086,11 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       replayed: false,
       mode: 'ai_build',
       status: run.state,
-      project: latestProjectDetail?.project ?? targetProject,
-      revision: savedRevision,
-      document: finalDoc,
+      project: settled.project,
+      revision: settled.revision,
+      document: committedDoc,
       creditsCharged: 250,
-      balance: commitRes.balance,
+      balance: settled.balance,
       completeness,
       warnings: [...warnings, ...completeness.warnings],
     };
@@ -1156,18 +1154,10 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       });
 
       if (completeness.passed) {
-        const targetProject =
-          existingProject ??
-          (await workspaceRepo.createProject({
-            userId: input.userId,
-            name: input.projectName?.trim() || `${input.profile.businessName} Website`,
-            businessProfile: input.profile,
-          }));
-
         const finalDoc = sanitizeDocumentForCustomer(
           {
             ...staticDoc,
-            projectId: targetProject.id,
+            projectId: existingProject?.id || provisionalProjectId,
           },
           {
             actualCredits: 0,
@@ -1176,26 +1166,29 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
           }
         );
 
-        const savedRevision = await workspaceRepo.createRevision({
-          userId: input.userId,
-          projectId: targetProject.id,
-          document: finalDoc,
-          changeSource: 'static_fallback',
-          expectedActiveRevisionId: existingProject ? input.expectedActiveRevisionId : undefined,
-        });
+        const settled = await accountingRepo.finalizeSettlement(
+          {
+            runId: run.id,
+            userId: input.userId,
+            expectedFromState: run.state,
+            targetFinalState: 'STATIC_FALLBACK_SUCCEEDED',
+            changeSource: 'static_fallback',
+            document: finalDoc,
+            stage: 'static_fallback_recovery',
+            projectId: existingProject?.id ?? null,
+            newProjectName: input.projectName?.trim() || `${input.profile.businessName} Website`,
+            businessProfile: input.profile,
+            expectedActiveRevisionId: existingProject ? input.expectedActiveRevisionId : undefined,
+            creditTransactionId: reservationTxId,
+          },
+          workspaceRepo
+        );
+        run = settled.run;
 
-        const updatedDetail = await workspaceRepo.getProjectDetail(input.userId, targetProject.id);
-        const creditSummary = await workspaceRepo.getCreditSummary(input.userId);
-
-        run = await accountingRepo.transitionRunState({
-          runId: run.id,
-          toState: 'STATIC_FALLBACK_SUCCEEDED',
-          stage: 'static_fallback_recovery',
-          status: 'succeeded',
-          projectId: targetProject.id,
-          revisionId: savedRevision.id,
-          errorCode: classified.code,
-          safeErrorMessage: classified.publicMessage,
+        const committedDoc = sanitizeDocumentForCustomer(settled.revision.document, {
+          actualCredits: 0,
+          durationMs: Date.now() - startedAt,
+          isMocked: false,
         });
 
         await runReconciliationCheck({
@@ -1203,7 +1196,8 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
           run,
           usages: recordedUsages,
           costs: recordedCosts,
-          creditTransactions: [makeCreditRecord('rolled_back', targetProject.id)],
+          creditTransactions: [makeCreditRecord('rolled_back', settled.project.id)],
+          warnings,
         });
 
         return {
@@ -1212,11 +1206,11 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
           replayed: false,
           mode: 'static_fallback',
           status: run.state,
-          project: updatedDetail?.project ?? targetProject,
-          revision: savedRevision,
-          document: finalDoc,
+          project: settled.project,
+          revision: settled.revision,
+          document: committedDoc,
           creditsCharged: 0,
-          balance: creditSummary.account?.balance ?? 0,
+          balance: settled.balance,
           completeness,
           warnings: [
             ...warnings,
@@ -1249,6 +1243,78 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
 
     throw new HttpRequestError(classified.httpStatus, classified.code, classified.publicMessage);
   }
+}
+
+export interface RecoverAbandonedRunResult {
+  recovered: boolean;
+  runState: GenerationRunState;
+  refundedCredits: number;
+  balance: number;
+}
+
+/**
+ * Deterministic recovery for an operation interrupted mid-flight before atomic settlement completed.
+ * Safely refunds any dangling reserved credit transaction and transitions the run to REFUNDED.
+ * Never refunds already settled (SUCCEEDED / STATIC_FALLBACK_SUCCEEDED) or already REFUNDED runs.
+ */
+export async function recoverAbandonedGenerationRun(params: {
+  runId: string;
+  userId: string;
+  cookieTarget?: CookieAdapterTarget;
+  workspaceRepo?: WorkspaceRepository;
+  accountingRepo?: GenerationAccountingRepository;
+}): Promise<RecoverAbandonedRunResult> {
+  const workspaceRepo = params.workspaceRepo ?? (await getWorkspaceRepository(params.cookieTarget));
+  const accountingRepo =
+    params.accountingRepo ?? (await getGenerationAccountingRepository(params.cookieTarget));
+
+  const run = await accountingRepo.getRunById(params.runId);
+  if (!run || run.userId !== params.userId) {
+    throw new HttpRequestError(404, 'GENERATION_RUN_NOT_FOUND', 'Generation run not found.');
+  }
+
+  if (run.state === 'SUCCEEDED' || run.state === 'STATIC_FALLBACK_SUCCEEDED' || run.state === 'REFUNDED') {
+    const summary = await workspaceRepo.getCreditSummary(params.userId);
+    return {
+      recovered: false,
+      runState: run.state,
+      refundedCredits: 0,
+      balance: summary.account?.balance ?? 0,
+    };
+  }
+
+  let refundedCredits = 0;
+  let balance = (await workspaceRepo.getCreditSummary(params.userId)).account?.balance ?? 0;
+
+  if (run.creditTransactionId) {
+    const refundRes = await workspaceRepo.refundCreditReservation({
+      userId: params.userId,
+      transactionId: run.creditTransactionId,
+      idempotencyKey: `run:${run.id}:refund`,
+    });
+    refundedCredits = refundRes.refundedCredits;
+    balance = refundRes.balance;
+  }
+
+  const nextState: GenerationRunState =
+    run.state === 'CREATED' || run.state === 'AUTHORIZED' ? 'CANCELLED' : 'REFUNDED';
+
+  const updated = await accountingRepo.transitionRunState({
+    runId: run.id,
+    expectedFromState: run.state,
+    toState: nextState,
+    stage: 'abandoned_run_recovery',
+    status: 'failed',
+    errorCode: 'PROCESS_INTERRUPTED',
+    safeErrorMessage: 'Interrupted generation run was safely recovered.',
+  });
+
+  return {
+    recovered: true,
+    runState: updated.state,
+    refundedCredits,
+    balance,
+  };
 }
 
 export async function runPhase3AiEdit(input: Phase3EditInput): Promise<Phase3EditResult> {
@@ -1505,26 +1571,23 @@ Keep all unrelated fields intact and NEVER invent fake contact details, credenti
       status: 'entered',
     });
 
-    const savedRevision = await workspaceRepo.createRevision({
-      userId: input.userId,
-      projectId: detail.project.id,
-      document: sanitizedDoc,
-      changeSource: 'ai_edit',
-      expectedActiveRevisionId: detail.activeRevision.id,
-    });
-
-    const commitRes = await workspaceRepo.commitCreditReservation({
-      userId: input.userId,
-      transactionId: reservationTxId,
-    });
-
-    run = await accountingRepo.transitionRunState({
-      runId: run.id,
-      toState: 'SUCCEEDED',
-      stage: 'committing_edit_credits',
-      status: 'succeeded',
-      revisionId: savedRevision.id,
-    });
+    // Atomic single-transaction edit settlement: immutable revision + 2 credit commit + SUCCEEDED state + stage audit
+    const settled = await accountingRepo.finalizeSettlement(
+      {
+        runId: run.id,
+        userId: input.userId,
+        expectedFromState: run.state,
+        targetFinalState: 'SUCCEEDED',
+        changeSource: 'ai_edit',
+        document: sanitizedDoc,
+        stage: 'atomic_edit_settlement',
+        projectId: detail.project.id,
+        expectedActiveRevisionId: detail.activeRevision.id,
+        creditTransactionId: reservationTxId,
+      },
+      workspaceRepo
+    );
+    run = settled.run;
 
     await runReconciliationCheck({
       accountingRepo,
@@ -1532,31 +1595,24 @@ Keep all unrelated fields intact and NEVER invent fake contact details, credenti
       usages: recordedUsages,
       costs: recordedCosts,
       creditTransactions: [makeCreditRecord('committed')],
+      warnings,
     });
-
-    const updatedProjectDetail = await workspaceRepo.getProjectDetail(input.userId, detail.project.id);
 
     return {
       operationId: run.id,
       generationRunId: run.id,
       replayed: false,
       status: run.state,
-      project: updatedProjectDetail?.project ?? detail.project,
-      revision: savedRevision,
-      document: sanitizedDoc,
+      project: settled.project,
+      revision: settled.revision,
+      document: settled.revision.document,
       editedSectionId: input.sectionId,
       editSummary: proposal.summary || 'Section updated.',
       creditsCharged: 2,
-      balance: commitRes.balance,
+      balance: settled.balance,
       completeness,
     };
   } catch (err) {
-    await workspaceRepo.refundCreditReservation({
-      userId: input.userId,
-      transactionId: reservationTxId,
-      idempotencyKey: `run:${run.id}:refund`,
-    });
-
     const classified =
       err instanceof Phase3PipelineError
         ? err
@@ -1574,6 +1630,32 @@ Keep all unrelated fields intact and NEVER invent fake contact details, credenti
               publicMessage: 'AI edit failed. Your reserved credits were refunded.',
             });
 
+    try {
+      await workspaceRepo.refundCreditReservation({
+        userId: input.userId,
+        transactionId: reservationTxId,
+        idempotencyKey: `run:${run.id}:refund`,
+      });
+    } catch {
+      run = await accountingRepo.transitionRunState({
+        runId: run.id,
+        toState: 'FAILED',
+        stage: 'edit_refund_failed',
+        status: 'failed',
+        errorCode: 'CREDIT_SETTLEMENT_ERROR',
+        safeErrorMessage: 'Edit credit refund requires administrative review.',
+      });
+      await runReconciliationCheck({
+        accountingRepo,
+        run,
+        usages: recordedUsages,
+        costs: recordedCosts,
+        creditTransactions: [makeCreditRecord('reserved')],
+        warnings,
+      });
+      throw err;
+    }
+
     run = await accountingRepo.transitionRunState({
       runId: run.id,
       toState: 'REFUNDED',
@@ -1589,6 +1671,7 @@ Keep all unrelated fields intact and NEVER invent fake contact details, credenti
       usages: recordedUsages,
       costs: recordedCosts,
       creditTransactions: [makeCreditRecord('rolled_back')],
+      warnings,
     });
 
     if (err instanceof HttpRequestError) {

@@ -34,7 +34,7 @@ export type AvailabilityCompleteness = 'COMPLETE' | 'PARTIAL' | 'UNAVAILABLE';
 
 export interface GenerationRunRecord {
   id: string;
-  userId: string;
+  userId: string | null;
   projectId: string | null;
   revisionId: string | null;
   creditTransactionId: string | null;

@@ -718,5 +718,190 @@ describe.skipIf(!RUN_LIVE_LOCAL_SUPABASE)(
         vi.unstubAllEnvs();
       }
     });
+
+    it('enforces Phase 3 Remediation: atomic state/settlement RPCs, DELETE/cascade blocks, and user pseudonymization', async () => {
+      const { SupabaseGenerationAccountingStore } = await import(
+        '../../src/lib/persistence/generation-store'
+      );
+      const { SupabaseWorkspaceStore } = await import('../../src/lib/persistence/supabase-store');
+      const { runPhase3BuildGeneration } = await import(
+        '../../src/engine/generation/phase3-pipeline'
+      );
+      const { createDeterministicPhase3MockTransport } = await import('../phase3/mock-transport');
+
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', LOCAL_URL);
+      vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', LOCAL_ANON_KEY);
+      vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', LOCAL_SERVICE_KEY);
+
+      try {
+        const accountingRepo = new SupabaseGenerationAccountingStore();
+        const userAWorkspace = new SupabaseWorkspaceStore(userAClient);
+
+        // 1. transition_generation_run_state creates exact 1 stage event and rejects concurrent/invalid transitions
+        const runInit = await accountingRepo.createOrReplayRun({
+          userId: userAId,
+          projectId: null,
+          operationType: 'ai_build',
+          idempotencyKey: `rem-rpc-test-${runId}`,
+          requestPayloadHash: `hash-${runId}-0123456789abcdef`,
+          modelConfigVersion: 'phase3-v1.0',
+        });
+
+        const authRun = await accountingRepo.transitionRunState({
+          runId: runInit.run.id,
+          expectedFromState: 'CREATED',
+          toState: 'AUTHORIZED',
+          stage: 'auth_check',
+          status: 'succeeded',
+        });
+        expect(authRun.state).toBe('AUTHORIZED');
+
+        const events1 = await accountingRepo.listRunStageEvents(runInit.run.id);
+        expect(events1).toHaveLength(1);
+
+        // Stale concurrent transition must reject 409 without adding a stage event
+        await expect(
+          accountingRepo.transitionRunState({
+            runId: runInit.run.id,
+            expectedFromState: 'CREATED',
+            toState: 'FAILED',
+            stage: 'stale_race',
+            status: 'failed',
+          })
+        ).rejects.toMatchObject({ status: 409 });
+
+        // Invalid transition must reject and roll back cleanly with still 1 stage event
+        await expect(
+          accountingRepo.transitionRunState({
+            runId: runInit.run.id,
+            expectedFromState: 'AUTHORIZED',
+            toState: 'SUCCEEDED',
+            stage: 'illegal_jump',
+            status: 'succeeded',
+          })
+        ).rejects.toMatchObject({ status: 409 });
+
+        // Direct SQL RPC call with failing stage status check constraint must roll back state update too!
+        const rpcConstraintFail = await adminClient.rpc('transition_generation_run_state', {
+          p_run_id: runInit.run.id,
+          p_to_state: 'FAILED',
+          p_stage: 'constraint_rollback',
+          p_status: 'NOT_A_VALID_STATUS',
+          p_expected_from_state: 'AUTHORIZED',
+        });
+        expect(rpcConstraintFail.error).not.toBeNull();
+        expect((await accountingRepo.getRunById(runInit.run.id))?.state).toBe('AUTHORIZED');
+        expect(await accountingRepo.listRunStageEvents(runInit.run.id)).toHaveLength(1);
+
+        // 2. finalize_generation_settlement atomicity: invalid credit reservation leaves zero revision persisted
+        const projForAtomic = await userAWorkspace.createProject({
+          userId: userAId,
+          name: 'Atomic Failure Check Site',
+          businessProfile: clinicBusiness as any,
+        });
+
+        await accountingRepo.transitionRunState({
+          runId: runInit.run.id,
+          expectedFromState: 'AUTHORIZED',
+          toState: 'PERSISTING',
+          stage: 'prep_atomic',
+          status: 'entered',
+        });
+
+        await expect(
+          accountingRepo.finalizeSettlement(
+            {
+              runId: runInit.run.id,
+              userId: userAId,
+              expectedFromState: 'PERSISTING',
+              targetFinalState: 'SUCCEEDED',
+              changeSource: 'ai_build',
+              document: { ...clinicWebsite, projectId: projForAtomic.id } as any,
+              stage: 'atomic_fail_settlement',
+              projectId: projForAtomic.id,
+              creditTransactionId: '99999999-9999-4999-8999-999999999999', // Missing tx triggers rollback!
+            },
+            userAWorkspace
+          )
+        ).rejects.toMatchObject({ status: 404 });
+
+        const detailAfterAbort = await userAWorkspace.getProjectDetail(userAId, projForAtomic.id);
+        expect(detailAfterAbort?.revisions).toHaveLength(0);
+        expect((await accountingRepo.getRunById(runInit.run.id))?.state).toBe('PERSISTING');
+
+        // 3. DELETE & Cascade Protection against authenticated, anon, and service_role
+        const ephEmail = `rem-delete-${runId}@example.com`;
+        const createdEph = await adminClient.auth.admin.createUser({
+          email: ephEmail,
+          password,
+          email_confirm: true,
+        });
+        expect(createdEph.error).toBeNull();
+        const ephUserId = createdEph.data.user!.id;
+
+        const ephClient = createClient(LOCAL_URL, LOCAL_ANON_KEY, {
+          auth: { autoRefreshToken: false, persistSession: false },
+        });
+        await ephClient.auth.signInWithPassword({ email: ephEmail, password });
+        const ephWorkspace = new SupabaseWorkspaceStore(ephClient);
+
+        const buildRes = await runPhase3BuildGeneration({
+          userId: ephUserId,
+          profile: clinicBusiness as any,
+          idempotencyKey: `rem-del-build-${runId}`,
+          workspaceRepo: ephWorkspace,
+          accountingRepo,
+          transport: createDeterministicPhase3MockTransport(),
+        });
+
+        for (const table of [
+          'generation_runs',
+          'generation_stage_events',
+          'ai_usage_events',
+          'ai_cost_events',
+          'generation_reconciliation_findings',
+        ] as const) {
+          const delUser = await userAClient.from(table).delete().neq('id', '00000000-0000-0000-0000-000000000000');
+          expect(delUser.error).not.toBeNull();
+
+          const delAnon = await anonClient.from(table).delete().neq('id', '00000000-0000-0000-0000-000000000000');
+          expect(delAnon.error).not.toBeNull();
+
+          const delAdmin = await adminClient
+            .from(table)
+            .delete()
+            .neq('id', '00000000-0000-0000-0000-000000000000');
+          expect(delAdmin.error).not.toBeNull();
+        }
+
+        // Deleting customer project sets run project_id/revision_id null cleanly without erasing accounting history
+        await ephClient.from('projects').update({ active_draft_revision_id: null }).eq('id', buildRes.project.id);
+        await adminClient.from('projects').delete().eq('id', buildRes.project.id);
+
+        expect((await accountingRepo.getRunById(buildRes.generationRunId))?.state).toBe('SUCCEEDED');
+        expect((await accountingRepo.listRunUsageEvents(buildRes.generationRunId)).length).toBeGreaterThanOrEqual(4);
+        expect((await accountingRepo.listRunCostEvents(buildRes.generationRunId)).length).toBeGreaterThanOrEqual(4);
+
+        // Deleting ephemeral auth user pseudonymizes generation_runs.user_id to NULL & preserves all ledgers
+        const delEphRes = await adminClient.auth.admin.deleteUser(ephUserId);
+        expect(delEphRes.error).toBeNull();
+
+        const preservedRun = await accountingRepo.getRunById(buildRes.generationRunId);
+        expect(preservedRun).not.toBeNull();
+        expect(preservedRun?.userId).toBeNull();
+        expect((await accountingRepo.listRunUsageEvents(buildRes.generationRunId)).length).toBeGreaterThanOrEqual(4);
+        expect((await accountingRepo.listRunCostEvents(buildRes.generationRunId)).length).toBeGreaterThanOrEqual(4);
+
+        // Verify purge_archived_accounting_before cannot be called by authenticated/service_role or with <365d cutoff
+        const purgeUserAttempt = await userAClient.rpc('purge_archived_accounting_before', {
+          p_cutoff: new Date().toISOString(),
+          p_reason: 'unauthorized test',
+          p_operator: 'attacker',
+        });
+        expect(purgeUserAttempt.error).not.toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   }
 );

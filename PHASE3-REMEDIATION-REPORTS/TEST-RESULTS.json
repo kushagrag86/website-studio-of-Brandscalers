@@ -1,0 +1,81 @@
+{
+  "phase": "3-remediation",
+  "generatedAt": "2026-12-13T18:22:00+05:30",
+  "baseCommit": "f68625d58a12ff39730bf483add3ece490121486",
+  "results": [
+    {
+      "name": "migrationUp",
+      "command": "npx supabase migration up",
+      "exitCode": 0,
+      "status": "PASSED",
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/supabase-migration-up.txt"
+    },
+    {
+      "name": "typecheck",
+      "command": "npx tsc --noEmit",
+      "exitCode": 0,
+      "status": "PASSED",
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/tsc-output.txt"
+    },
+    {
+      "name": "fullVitestSuite",
+      "command": "npm test",
+      "exitCode": 0,
+      "status": "PASSED",
+      "testFiles": { "total": 25, "passed": 25, "failed": 0 },
+      "tests": { "total": 144, "passed": 144, "failed": 0, "skipped": 0 },
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/full-vitest-output.txt"
+    },
+    {
+      "name": "phase3Focused",
+      "command": "npx vitest run tests/phase3",
+      "exitCode": 0,
+      "status": "PASSED",
+      "testFiles": { "total": 6, "passed": 6, "failed": 0 },
+      "tests": { "total": 29, "passed": 29, "failed": 0, "skipped": 0 },
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/phase3-tests.txt"
+    },
+    {
+      "name": "securityFocused",
+      "command": "npx vitest run tests/phase3/security-and-api.test.ts tests/api-protection.test.ts tests/rls-sql-audit.test.ts",
+      "exitCode": 0,
+      "status": "PASSED",
+      "testFiles": { "total": 3, "passed": 3, "failed": 0 },
+      "tests": { "total": 12, "passed": 12, "failed": 0, "skipped": 0 },
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/security-tests.txt"
+    },
+    {
+      "name": "phase12Regression",
+      "command": "npx vitest run tests/schema.test.ts tests/http.test.ts tests/env.test.ts tests/url-safety.test.ts tests/auth.test.ts tests/persistence-credits.test.ts tests/rate-limit.test.ts",
+      "exitCode": 0,
+      "status": "PASSED",
+      "testFiles": { "total": 7, "passed": 7, "failed": 0 },
+      "tests": { "total": 61, "passed": 61, "failed": 0, "skipped": 0 },
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/phase1-2-regression.txt"
+    },
+    {
+      "name": "liveLocalSupabaseIntegration",
+      "command": "RUN_LOCAL_SUPABASE_TESTS=true npx vitest run tests/integration/supabase.local.spec.ts",
+      "exitCode": 0,
+      "status": "PASSED",
+      "testFiles": { "total": 1, "passed": 1, "failed": 0 },
+      "tests": { "total": 7, "passed": 7, "failed": 0, "skipped": 0 },
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/live-supabase-integration.txt"
+    },
+    {
+      "name": "productionBuild",
+      "command": "npm run build",
+      "exitCode": 0,
+      "status": "PASSED",
+      "routesCompiled": 17,
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/next-build-output.txt"
+    },
+    {
+      "name": "gitDiffCheck",
+      "command": "git diff --check",
+      "exitCode": 0,
+      "status": "PASSED",
+      "evidenceFile": "PHASE3-REMEDIATION-REPORTS/evidence/git-diff-check.txt"
+    }
+  ]
+}

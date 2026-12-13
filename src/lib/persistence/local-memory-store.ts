@@ -403,4 +403,37 @@ export class LocalMemoryWorkspaceStore implements WorkspaceRepository {
       replayed: false,
     };
   }
+
+  /**
+   * Test/local transaction snapshot helper mirroring PostgreSQL ROLLBACK on atomic multi-entity failures.
+   */
+  exportTransactionSnapshot(): {
+    projects: Array<[string, ProjectRecord]>;
+    revisions: Array<[string, WebsiteRevisionRecord]>;
+    creditAccounts: Array<[string, CreditAccountRecord]>;
+    creditTransactions: Array<[string, CreditTransactionRecord]>;
+  } {
+    return {
+      projects: Array.from(this.projects.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      revisions: Array.from(this.revisions.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      creditAccounts: Array.from(this.creditAccounts.entries()).map(([k, v]) => [k, structuredClone(v)]),
+      creditTransactions: Array.from(this.creditTransactions.entries()).map(([k, v]) => [k, structuredClone(v)]),
+    };
+  }
+
+  restoreTransactionSnapshot(snap: {
+    projects: Array<[string, ProjectRecord]>;
+    revisions: Array<[string, WebsiteRevisionRecord]>;
+    creditAccounts: Array<[string, CreditAccountRecord]>;
+    creditTransactions: Array<[string, CreditTransactionRecord]>;
+  }): void {
+    this.projects.clear();
+    for (const [k, v] of snap.projects) this.projects.set(k, v);
+    this.revisions.clear();
+    for (const [k, v] of snap.revisions) this.revisions.set(k, v);
+    this.creditAccounts.clear();
+    for (const [k, v] of snap.creditAccounts) this.creditAccounts.set(k, v);
+    this.creditTransactions.clear();
+    for (const [k, v] of snap.creditTransactions) this.creditTransactions.set(k, v);
+  }
 }
