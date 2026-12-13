@@ -21,15 +21,19 @@ export const AiCallPolicyEnum = z.enum(['never', 'on_ambiguity', 'always']);
 export type AiCallPolicy = z.infer<typeof AiCallPolicyEnum>;
 
 export const AdaptiveQuestionSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  explanation: z.string(),
+  id: z.string().min(1),
+  label: z.string().min(1),
+  explanation: z.string().min(1),
+  placeholder: z.string().optional(),
   type: QuestionTypeEnum,
   options: z.array(QuestionOptionSchema).optional(),
   required: z.boolean().default(false),
-  whyNeeded: z.string(),
+  whyNeeded: z.string().min(1),
   affectedPlanFields: z.array(z.string()),
   aiCallPolicy: AiCallPolicyEnum.default('never'),
+  archetypes: z.array(z.string()).optional(),
+  operatingModels: z.array(z.string()).optional(),
+  objectives: z.array(z.string()).optional(),
   defaultValue: z.any().optional(),
 });
 export type AdaptiveQuestion = z.infer<typeof AdaptiveQuestionSchema>;

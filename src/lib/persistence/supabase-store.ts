@@ -19,6 +19,7 @@ import type {
   RefundCreditsResult,
   ReserveCreditsInput,
   ReserveCreditsResult,
+  UpdateProjectProfileInput,
   WebsiteRevisionRecord,
 } from './types';
 
@@ -139,6 +140,39 @@ export class SupabaseWorkspaceStore implements WorkspaceRepository {
         throw new HttpRequestError(409, 'SLUG_CONFLICT', 'A project with this slug already exists.');
       }
       throw new HttpRequestError(503, 'PERSISTENCE_UNAVAILABLE', 'Unable to create project.');
+    }
+
+    return mapProjectRow(data as Record<string, unknown>);
+  }
+
+  async updateProjectProfile(input: UpdateProjectProfileInput): Promise<ProjectRecord> {
+    const validatedProfile = BusinessProfileSchema.parse(input.businessProfile);
+    const trimmedName = input.name?.trim();
+    if (trimmedName && trimmedName.length > 120) {
+      throw new HttpRequestError(400, 'VALIDATION_ERROR', 'Project name must be between 1 and 120 characters.');
+    }
+
+    const updatePayload: Record<string, unknown> = {
+      business_profile_json: validatedProfile,
+      updated_at: new Date().toISOString(),
+    };
+    if (trimmedName) {
+      updatePayload.name = trimmedName;
+    }
+
+    const { data, error } = await this.userClient
+      .from('projects')
+      .update(updatePayload)
+      .eq('id', input.projectId)
+      .eq('user_id', input.userId)
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      throw new HttpRequestError(503, 'PERSISTENCE_UNAVAILABLE', 'Unable to update project profile.');
+    }
+    if (!data) {
+      throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
     }
 
     return mapProjectRow(data as Record<string, unknown>);

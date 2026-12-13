@@ -19,6 +19,7 @@ import {
   type RefundCreditsResult,
   type ReserveCreditsInput,
   type ReserveCreditsResult,
+  type UpdateProjectProfileInput,
   type WebsiteRevisionRecord,
 } from './types';
 
@@ -97,6 +98,28 @@ export class LocalMemoryWorkspaceStore implements WorkspaceRepository {
 
     this.projects.set(record.id, structuredClone(record));
     return structuredClone(record);
+  }
+
+  async updateProjectProfile(input: UpdateProjectProfileInput): Promise<ProjectRecord> {
+    const project = this.projects.get(input.projectId);
+    if (!project || project.userId !== input.userId) {
+      throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+    }
+
+    const validatedProfile = BusinessProfileSchema.parse(input.businessProfile);
+    const trimmedName = input.name?.trim();
+    if (trimmedName && trimmedName.length > 120) {
+      throw new HttpRequestError(400, 'VALIDATION_ERROR', 'Project name must be between 1 and 120 characters.');
+    }
+
+    project.businessProfile = structuredClone(validatedProfile);
+    if (trimmedName) {
+      project.name = trimmedName;
+    }
+    project.updatedAt = new Date().toISOString();
+    this.projects.set(project.id, project);
+
+    return structuredClone(project);
   }
 
   async getProjectDetail(userId: string, projectId: string): Promise<ProjectDetailRecord | null> {

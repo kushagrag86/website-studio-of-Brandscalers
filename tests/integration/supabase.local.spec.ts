@@ -903,5 +903,67 @@ describe.skipIf(!RUN_LIVE_LOCAL_SUPABASE)(
         vi.unstubAllEnvs();
       }
     });
+
+    it('Phase 4 Live RLS & Persistence: saves, reloads, and isolates BusinessProfile via SupabaseWorkspaceStore.updateProjectProfile', async () => {
+      const { SupabaseWorkspaceStore } = await import('../../src/lib/persistence/supabase-store');
+      const { inferBusinessProfile } = await import('../../src/engine/inference/rules');
+      const { buildBusinessProfileFromOnboarding } = await import('../../src/engine/onboarding/profile-mapper');
+
+      const storeA = new SupabaseWorkspaceStore(userAClient);
+      const storeB = new SupabaseWorkspaceStore(userBClient);
+
+      const created = await storeA.createProject({
+        userId: userAId,
+        name: `Phase4 Onboarding ${runId}`,
+      });
+
+      const inf = inferBusinessProfile({
+        businessName: 'Cedar Craft Roasters',
+        category: 'Physical Retail Store / Boutique',
+        offerDescription: 'Small-batch specialty coffee beans and ceramic brewing gear in our storefront.',
+      });
+
+      const updatedProfile = buildBusinessProfileFromOnboarding({
+        businessName: 'Cedar Craft Roasters',
+        businessCategory: 'Physical Retail Store / Boutique',
+        offerDescription: 'Small-batch specialty coffee beans and ceramic brewing gear in our storefront.',
+        inference: inf,
+        operatingModels: ['physical_storefront', 'catalogue_without_checkout'],
+        conversionObjectives: ['store_visit', 'product_enquiries'],
+        answers: {
+          cat_product_categories: 'Single Origin Beans\nPour-Over Brewers',
+          common_location_area: 'Seattle, WA',
+        },
+        selectedPages: ['home', 'catalogue', 'contact'],
+      });
+
+      // Cross-tenant User B cannot update User A's project profile
+      await expect(
+        storeB.updateProjectProfile({
+          userId: userBId,
+          projectId: created.id,
+          businessProfile: updatedProfile,
+        })
+      ).rejects.toMatchObject({ status: 404, code: 'PROJECT_NOT_FOUND' });
+
+      // Owner A updates business_profile_json cleanly (0 credits / 0 revisions created)
+      const updated = await storeA.updateProjectProfile({
+        userId: userAId,
+        projectId: created.id,
+        businessProfile: updatedProfile,
+      });
+
+      expect(updated.businessProfile?.businessName).toBe('Cedar Craft Roasters');
+      expect(updated.businessProfile?.operatingModels).toEqual([
+        'physical_storefront',
+        'catalogue_without_checkout',
+      ]);
+      expect(updated.businessProfile?.contact?.phone).toBeUndefined();
+      expect(updated.businessProfile?.fieldProvenance?.['contact.phone']).toBe('unknown');
+
+      const reloaded = await storeA.getProjectDetail(userAId, created.id);
+      expect(reloaded?.project.businessProfile?.businessName).toBe('Cedar Craft Roasters');
+      expect(reloaded?.revisions).toHaveLength(0);
+    });
   }
 );

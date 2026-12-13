@@ -11,6 +11,7 @@ import type {
   RefundCreditsResult,
   ReserveCreditsInput,
   ReserveCreditsResult,
+  UpdateProjectProfileInput,
   WebsiteRevisionRecord,
 } from './types';
 
@@ -21,6 +22,7 @@ import type {
 export interface WorkspaceRepository {
   listProjects(userId: string): Promise<ProjectRecord[]>;
   createProject(input: CreateProjectInput): Promise<ProjectRecord>;
+  updateProjectProfile(input: UpdateProjectProfileInput): Promise<ProjectRecord>;
   getProjectDetail(userId: string, projectId: string): Promise<ProjectDetailRecord | null>;
   createRevision(input: CreateRevisionInput): Promise<WebsiteRevisionRecord>;
   provisionInitialCredits(userId: string): Promise<{ account: CreditAccountRecord; granted: boolean }>;

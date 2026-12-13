@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WebsiteRenderer } from '../engine/renderer/WebsiteRenderer';
 import { WebsiteDocument, SafeAction } from '../engine/schemas/website-document';
+import { BusinessProfile } from '../engine/schemas/business-profile';
 import { DESIGN_PRESETS } from '../engine/design/presets';
 import { AuthScreen } from '@/components/auth/AuthScreen';
 import { IntakeModal } from '@/components/intake/IntakeModal';
@@ -24,6 +25,7 @@ interface WorkspaceProjectSummary {
   id: string;
   name: string;
   slug: string;
+  businessProfile?: BusinessProfile | null;
   status: 'draft' | 'published';
   activeDraftRevisionId: string | null;
   publishedRevisionId: string | null;
@@ -63,6 +65,7 @@ export default function BuilderPage() {
 
   // Modals & Panels state
   const [isIntakeOpen, setIsIntakeOpen] = useState(false);
+  const [intakeTargetMode, setIntakeTargetMode] = useState<'new' | 'project'>('new');
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isQaOpen, setIsQaOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -452,6 +455,15 @@ export default function BuilderPage() {
     showToast(`Website saved (v${payload.revision?.versionNumber ?? 1} · ${chargeLabel})`);
   };
 
+  const handleProfileSaved = (savedProject: WorkspaceProjectSummary) => {
+    setActiveProject(savedProject);
+    setProjects((prev) => [
+      savedProject,
+      ...prev.filter((p) => p.id !== savedProject.id),
+    ]);
+    showToast('Business profile saved to project.');
+  };
+
   const handleRestoreRevision = (rev: WorkspaceRevisionSummary) => {
     setCurrentDoc(rev.document);
     setActiveSlug(rev.document.pages[0]?.slug || 'home');
@@ -498,7 +510,10 @@ export default function BuilderPage() {
           </div>
 
           <button
-            onClick={() => setIsIntakeOpen(true)}
+            onClick={() => {
+              setIntakeTargetMode(activeProject && !currentDoc ? 'project' : 'new');
+              setIsIntakeOpen(true);
+            }}
             style={{
               background: '#0284c7',
               color: '#ffffff',
@@ -663,6 +678,19 @@ export default function BuilderPage() {
                 🚀 Publish
               </button>
             </>
+          )}
+
+          {activeProject && (
+            <button
+              onClick={() => {
+                setIntakeTargetMode('project');
+                setIsIntakeOpen(true);
+              }}
+              className="btn-chrome"
+              title="Edit or reload saved business onboarding profile"
+            >
+              📋 Business Profile
+            </button>
           )}
 
           <div
@@ -885,7 +913,10 @@ export default function BuilderPage() {
 
               <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 20 }}>
                 <button
-                  onClick={() => setIsIntakeOpen(true)}
+                  onClick={() => {
+                    setIntakeTargetMode(activeProject ? 'project' : 'new');
+                    setIsIntakeOpen(true);
+                  }}
                   style={{
                     background: '#0284c7',
                     color: '#fff',
@@ -965,10 +996,16 @@ export default function BuilderPage() {
       {/* Modals */}
       <IntakeModal
         isOpen={isIntakeOpen}
-        projectId={activeProject && !currentDoc ? activeProject.id : null}
-        expectedActiveRevisionId={activeRevision?.id ?? null}
+        projectId={intakeTargetMode === 'project' && activeProject ? activeProject.id : null}
+        expectedActiveRevisionId={
+          intakeTargetMode === 'project' ? activeRevision?.id ?? null : null
+        }
+        initialProfile={
+          intakeTargetMode === 'project' ? activeProject?.businessProfile ?? null : null
+        }
         onClose={() => setIsIntakeOpen(false)}
         onGenerated={handleDocumentGenerated}
+        onProfileSaved={handleProfileSaved}
         onSessionExpired={handleSessionExpired}
       />
 

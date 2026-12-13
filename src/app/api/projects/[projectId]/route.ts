@@ -1,11 +1,19 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
 import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
-import { apiError, apiSuccess, HttpRequestError } from '@/lib/http';
+import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
 import { enforceUserRateLimit } from '@/lib/rate-limit';
 
 const ProjectIdSchema = z.string().uuid('Invalid project identifier.');
+
+const UpdateProjectProfileRequestSchema = z
+  .object({
+    businessProfile: BusinessProfileSchema,
+    name: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
 
 export async function GET(
   req: NextRequest,
@@ -35,6 +43,36 @@ export async function GET(
         revisions: detail.revisions,
       })
     );
+  } catch (err) {
+    return apiError(err, { route: '/api/projects/[projectId]', cookieContext });
+  }
+}
+
+export async function PATCH(
+  req: NextRequest,
+  context: { params: Promise<{ projectId: string }> }
+) {
+  const cookieContext = createRequestCookieContext(req);
+  try {
+    const { user } = await authenticateRequest(req, cookieContext);
+    await enforceUserRateLimit(user.id, 'project_write');
+
+    const { projectId } = await context.params;
+    const parsedId = ProjectIdSchema.safeParse(projectId);
+    if (!parsedId.success) {
+      throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+    }
+
+    const body = await parseBoundedJson(req, UpdateProjectProfileRequestSchema);
+    const repo = await getWorkspaceRepository(cookieContext.target);
+    const project = await repo.updateProjectProfile({
+      userId: user.id,
+      projectId: parsedId.data,
+      businessProfile: body.businessProfile,
+      name: body.name,
+    });
+
+    return cookieContext.applyToResponse(apiSuccess({ project }));
   } catch (err) {
     return apiError(err, { route: '/api/projects/[projectId]', cookieContext });
   }

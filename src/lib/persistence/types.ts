@@ -81,6 +81,13 @@ export interface CreateProjectInput {
   businessProfile?: BusinessProfile | null;
 }
 
+export interface UpdateProjectProfileInput {
+  userId: string;
+  projectId: string;
+  businessProfile: BusinessProfile;
+  name?: string;
+}
+
 export interface CreateRevisionInput {
   userId: string;
   projectId: string;

@@ -1,0 +1,148 @@
+{
+  "phase": "phase4-business-onboarding",
+  "generatedAt": "2026-12-13T13:44:55.933Z",
+  "baseCommit": "f7ba105d09a92f97bfa687d88854070d3e6eac34",
+  "fileCount": 28,
+  "files": [
+    {
+      "path": "PHASE4-REPORTS\\ACCEPTANCE-REPORT.md",
+      "bytes": 2341,
+      "sha256": "5afea3c20d8778b8fa7e8d2b7395b6205ca941d90808472a2119b2389b336921"
+    },
+    {
+      "path": "PHASE4-REPORTS\\BROWSER-E2E-RESULTS.json",
+      "bytes": 3653,
+      "sha256": "ca486101928c9c59f0023ff0501418ce06b41242ba78a2c19ce85523377a502e"
+    },
+    {
+      "path": "PHASE4-REPORTS\\BROWSER-E2E-RESULTS.md",
+      "bytes": 6990,
+      "sha256": "d1c0a3e9d88603952e6a35e279f6298b7976850cac075131ecb1637ae45367ee"
+    },
+    {
+      "path": "PHASE4-REPORTS\\BUSINESS-CATEGORY-AND-MODEL-MATRIX.md",
+      "bytes": 3037,
+      "sha256": "67a21b510c3ade5248631e038921b1ead75f972c185a6f806c8b63d203c36a70"
+    },
+    {
+      "path": "PHASE4-REPORTS\\CURRENT-ONBOARDING-AUDIT.md",
+      "bytes": 2511,
+      "sha256": "cdf5dd57ff58159135ea2ec439f7835d7b6ac9bff4e4062a3e0ec80678e6819e"
+    },
+    {
+      "path": "PHASE4-REPORTS\\FABRICATION-PREVENTION-REPORT.md",
+      "bytes": 1891,
+      "sha256": "2b2a40a8257966a79e8a98e65f3cddbb11a403c508b9012dc82b00b1a351ff1a"
+    },
+    {
+      "path": "PHASE4-REPORTS\\IMPLEMENTATION-PLAN.md",
+      "bytes": 2662,
+      "sha256": "5cbe08d262028bee090883f0935cc0f253077ace9851b09694a4662dcae547d6"
+    },
+    {
+      "path": "PHASE4-REPORTS\\LIVE-SUPABASE-RESULTS.json",
+      "bytes": 4992,
+      "sha256": "96e26ae7835b24663eb63d75aa41df0f1f50a81fb5031b5311f0c235e18e2162"
+    },
+    {
+      "path": "PHASE4-REPORTS\\OPEN-ISSUES.json",
+      "bytes": 418,
+      "sha256": "4b138bdc47131c2f5b0b7b47fcd1bb1f2ea7689216949f2a7a91374354baf04b"
+    },
+    {
+      "path": "PHASE4-REPORTS\\PERSISTENCE-AND-SECURITY-REPORT.md",
+      "bytes": 2838,
+      "sha256": "45247f26bd798e9dff970041fe5242e9e6cd1e6a6f57237bcb601799ea0c3809"
+    },
+    {
+      "path": "PHASE4-REPORTS\\PROFILE-MAPPING-TRACEABILITY.csv",
+      "bytes": 7521,
+      "sha256": "fd5e8fda3db9a0fba8f38e01d54cdc53c6f3a14fcab5cbd278fe50cfe56443e4"
+    },
+    {
+      "path": "PHASE4-REPORTS\\QUESTION-CATALOG-AUDIT.md",
+      "bytes": 2785,
+      "sha256": "24f59efb897cd36d8b8eefb1610d217abafc3bd19d9e16d1487a408afc2ec216"
+    },
+    {
+      "path": "PHASE4-REPORTS\\REGRESSION-REPORT.md",
+      "bytes": 3197,
+      "sha256": "1d46295c8cceb59aa3d19d9540f52c2f5822feca6a79df0b80812b4a7c4a38bb"
+    },
+    {
+      "path": "PHASE4-REPORTS\\TEST-RESULTS.json",
+      "bytes": 71406,
+      "sha256": "27a271202e78533f8674f0482b8ba294396fa974fe7b68dd93417eca837f28be"
+    },
+    {
+      "path": "src/engine/schemas/business-profile.ts",
+      "bytes": 8941,
+      "sha256": "e191ffe65b985de5c905bb695da49c213ffd6f1ff566db2609b13834f3ca210d"
+    },
+    {
+      "path": "src/engine/schemas/adaptive-question.ts",
+      "bytes": 1361,
+      "sha256": "dc3a380fce937f3e382d6c144ce6483ef441598e056702458d662012f4d6b7dc"
+    },
+    {
+      "path": "src/engine/inference/rules.ts",
+      "bytes": 25168,
+      "sha256": "b90c0ff81285dc3c9c185ac9be3743cfb9d6dfe5b9f3d194ef1eb536def39237"
+    },
+    {
+      "path": "src/engine/adaptive-questions/catalog.ts",
+      "bytes": 36493,
+      "sha256": "9fab265516919fe16823cc619d73dba05997fda46bcea7de4a5fe6ab8cc3acb3"
+    },
+    {
+      "path": "src/engine/onboarding/profile-mapper.ts",
+      "bytes": 28812,
+      "sha256": "eaf6cbe543d2a82048a43ecd2ec5f089f8d7de711a706f2f8996506d784f4ed8"
+    },
+    {
+      "path": "src/components/intake/IntakeModal.tsx",
+      "bytes": 60409,
+      "sha256": "31e603c0d29d9bcd37a32da42e692286d15f5c6d6c2f1be4f49d7bcbcc6b5942"
+    },
+    {
+      "path": "src/app/page.tsx",
+      "bytes": 34964,
+      "sha256": "6ed1bf922612a3dc0550aaa3a97e13537e26a115d4c22917afe757e897fa099f"
+    },
+    {
+      "path": "src/app/api/projects/[projectId]/route.ts",
+      "bytes": 2776,
+      "sha256": "d5be210362ecf2271f75181dee6aa1ca78adef2d864a7192fdff28c3ae7359a1"
+    },
+    {
+      "path": "src/lib/persistence/types.ts",
+      "bytes": 3191,
+      "sha256": "3fc774ea7253063f048194cc010653c8c4b039d705c23b16e6060b17c833f371"
+    },
+    {
+      "path": "src/lib/persistence/repository.ts",
+      "bytes": 1370,
+      "sha256": "337b6fec2eb3800e1ba154a3a536fd9400a46f92fd68a91e0e2188cdb33418dc"
+    },
+    {
+      "path": "src/lib/persistence/local-memory-store.ts",
+      "bytes": 16346,
+      "sha256": "e43b3b96d456c8d208212c119c84a82820d2c1406673806a315bd88d2ad81b24"
+    },
+    {
+      "path": "src/lib/persistence/supabase-store.ts",
+      "bytes": 15501,
+      "sha256": "9061e1b3f1643efa7490baebcd171d0d7d4ef6659134e74acdd4996278ab61bb"
+    },
+    {
+      "path": "tests/phase4/onboarding.test.ts",
+      "bytes": 24181,
+      "sha256": "62c36a72d3c66576ee7cbdd395e35e84c9e36e580f445a9daf4061797f6f840b"
+    },
+    {
+      "path": "tests/integration/supabase.local.spec.ts",
+      "bytes": 41134,
+      "sha256": "fe9def785c199d77160afe11484ba0ca676f2b63608c4ebccab6459ae1e8fdf3"
+    }
+  ]
+}

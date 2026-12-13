@@ -1,0 +1,12 @@
+{
+  "phase": "phase4-business-onboarding",
+  "generatedAt": "2026-12-13T19:20:00+05:30",
+  "blockingIssues": [],
+  "knownDeferredItems": [
+    {
+      "id": "P4-DEFER-01",
+      "description": "Customer asset uploads (logos, photos, documents) inside onboarding Step 4 are deferred to the dedicated media/assets phase (`assets: []` preserved on BusinessProfile).",
+      "status": "INTENTIONALLY_DEFERRED"
+    }
+  ]
+}
