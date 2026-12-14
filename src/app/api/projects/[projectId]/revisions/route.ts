@@ -1,7 +1,14 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
-import { WebsiteDocumentSchema } from '@/engine/schemas/website-document';
+import {
+  BusinessProfileSchema,
+  extractAssetIdsFromBusinessProfile,
+} from '@/engine/schemas/business-profile';
+import {
+  extractAssetIdsFromWebsiteDocument,
+  WebsiteDocumentSchema,
+} from '@/engine/schemas/website-document';
+import { getAssetRepository } from '@/lib/assets';
 import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
@@ -44,6 +51,34 @@ export async function POST(
         model: 'server-managed',
       },
     };
+
+    const assetIds = Array.from(
+      new Set([
+        ...extractAssetIdsFromWebsiteDocument(sanitizedDoc),
+        ...extractAssetIdsFromBusinessProfile(body.businessProfile),
+      ])
+    );
+    if (assetIds.length > 0) {
+      const existingDetail = await repo.getProjectDetail(user.id, parsedId.data);
+      if (!existingDetail) {
+        throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+      }
+      const allowedArchivedIds = new Set<string>([
+        ...extractAssetIdsFromBusinessProfile(existingDetail.project.businessProfile),
+        ...(existingDetail.activeRevision
+          ? extractAssetIdsFromWebsiteDocument(existingDetail.activeRevision.document)
+          : []),
+        ...(body.changeSource === 'restore'
+          ? existingDetail.revisions.flatMap((rev) =>
+              extractAssetIdsFromWebsiteDocument(rev.document)
+            )
+          : []),
+      ]);
+      const assetRepo = await getAssetRepository(cookieContext.target);
+      await assetRepo.verifyAssetsOwnedAndReady(user.id, assetIds, {
+        allowedArchivedIds,
+      });
+    }
 
     const revision = await repo.createRevision({
       userId: user.id,

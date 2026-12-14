@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WebsiteRenderer } from '../engine/renderer/WebsiteRenderer';
-import { WebsiteDocument, SafeAction } from '../engine/schemas/website-document';
+import {
+  extractAssetIdsFromWebsiteDocument,
+  WebsiteDocument,
+  SafeAction,
+} from '../engine/schemas/website-document';
 import { BusinessProfile } from '../engine/schemas/business-profile';
 import { DESIGN_PRESETS } from '../engine/design/presets';
 import { AuthScreen } from '@/components/auth/AuthScreen';
@@ -11,6 +15,7 @@ import { SectionEditor } from '@/components/editor/SectionEditor';
 import { QaPanel } from '@/components/qa/QaPanel';
 import { ExportModal } from '@/components/export/ExportModal';
 import { PublishModal } from '@/components/export/PublishModal';
+import { AssetLibraryModal } from '@/components/assets/AssetLibraryModal';
 
 type ViewportMode = '1440' | '768' | '390' | '360';
 type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
@@ -70,6 +75,7 @@ export default function BuilderPage() {
   const [isQaOpen, setIsQaOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isPublishOpen, setIsPublishOpen] = useState(false);
+  const [isAssetLibraryOpen, setIsAssetLibraryOpen] = useState(false);
 
   // Refs for debounced sequential revision saves without losing concurrent edits
   const activeProjectIdRef = useRef<string | null>(null);
@@ -108,6 +114,7 @@ export default function BuilderPage() {
     setIsQaOpen(false);
     setIsExportOpen(false);
     setIsPublishOpen(false);
+    setIsAssetLibraryOpen(false);
     setAuthNotice('Your session has expired or was signed out. Please sign in again.');
   }, []);
 
@@ -693,6 +700,14 @@ export default function BuilderPage() {
             </button>
           )}
 
+          <button
+            onClick={() => setIsAssetLibraryOpen(true)}
+            className="btn-chrome"
+            title="Upload and manage your logos and website photos"
+          >
+            🖼️ Assets
+          </button>
+
           <div
             style={{
               background: '#0f172a',
@@ -878,7 +893,7 @@ export default function BuilderPage() {
               data-viewport={viewport}
               style={{
                 width: viewportWidth,
-                maxWidth: viewport === '1440' ? '1280px' : viewportWidth,
+                maxWidth: viewport === '1440' ? '1440px' : viewportWidth,
                 containerType: 'inline-size',
               }}
             >
@@ -975,6 +990,8 @@ export default function BuilderPage() {
           <SectionEditor
             document={currentDoc}
             activeSlug={activeSlug}
+            projectId={activeProject?.id ?? null}
+            projectName={activeProject?.name ?? null}
             onUpdateDocument={(newDoc, note) => {
               setCurrentDoc(newDoc);
               scheduleDraftSave(newDoc, 'manual_edit');
@@ -1007,6 +1024,16 @@ export default function BuilderPage() {
         onGenerated={handleDocumentGenerated}
         onProfileSaved={handleProfileSaved}
         onSessionExpired={handleSessionExpired}
+      />
+
+      <AssetLibraryModal
+        isOpen={isAssetLibraryOpen}
+        mode="manage"
+        projectId={activeProject?.id ?? null}
+        projectName={activeProject?.name ?? null}
+        projects={projects.map((p) => ({ id: p.id, name: p.name }))}
+        activeDraftAssetIds={currentDoc ? extractAssetIdsFromWebsiteDocument(currentDoc) : []}
+        onClose={() => setIsAssetLibraryOpen(false)}
       />
 
       {currentDoc && (

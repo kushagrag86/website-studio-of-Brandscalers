@@ -1,9 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { BusinessProfile } from '../schemas/business-profile';
+import {
+  extractAssetIdsFromBusinessProfile,
+  type BusinessProfile,
+} from '../schemas/business-profile';
 import type { SitePlan } from '../schemas/site-plan';
 import { SitePlanSchema } from '../schemas/site-plan';
 import { getPresetForFamily } from '../design/presets';
 import {
+  extractAssetIdsFromWebsiteDocument,
   Page,
   Section,
   SectionType,
@@ -11,6 +15,7 @@ import {
   WebsiteDocumentSchema,
 } from '../schemas/website-document';
 import { updateWebsiteSection } from '../editor/editor-core';
+import { getAssetRepository } from '../../lib/assets';
 import { HttpRequestError } from '../../lib/http';
 import type { CookieAdapterTarget } from '../../lib/supabase/server';
 import {
@@ -41,6 +46,7 @@ import {
   getModelRoutingConfiguration,
   type StageModelAssignment,
 } from './model-routing';
+import { type Schema } from '@google/genai';
 import {
   BusinessUnderstanding,
   BusinessUnderstandingSchema,
@@ -48,6 +54,7 @@ import {
   GENERATION_PIPELINE_VERSION,
   GenerationBrief,
   GenerationBriefSchema,
+  GeneratedSectionOutputSchema,
   normalizeRequiredPagesFromProfile,
   normalizeSitePlanSectionIds,
   sanitizeDocumentForCustomer,
@@ -57,6 +64,16 @@ import {
   ValidatedSitePlan,
   validateGeneratedSection,
 } from './schemas';
+import {
+  getEditProposalSchemaContract,
+  getSectionSchemaContract,
+  getStageSchemaContract,
+} from './schema-contracts';
+import {
+  findSectionContentLeakErrors,
+  formatCanonicalNavLabel,
+  resolvePlanningBlueprint,
+} from './planning-blueprints';
 import {
   executeStageWithRetry,
   type GeminiExecutionAttemptTelemetry,
@@ -151,10 +168,12 @@ function computePayloadHash(payload: unknown): string {
 
 function buildNavLinksForPlan(plan: ValidatedSitePlan): Array<{ label: string; slug: string }> {
   return plan.pages.slice(0, 8).map((p) => ({
-    label: p.title.slice(0, 30),
+    label: formatCanonicalNavLabel(p.slug, p.title),
     slug: p.slug,
   }));
 }
+
+export { buildNavLinksForPlan as buildCanonicalNavLinksForPlan };
 
 function mapAttemptOutcomeToUsageOutcome(attempt: GeminiExecutionAttemptTelemetry): UsageOutcome {
   if (attempt.outcome === 'success') return 'succeeded';
@@ -208,67 +227,103 @@ async function recordStageAttemptTelemetry(params: {
   }
 }
 
-function buildStage1Prompts(profile: BusinessProfile): { system: string; prompt: string } {
+export function buildStage1Prompts(profile: BusinessProfile): {
+  system: string;
+  prompt: string;
+  responseSchema: Schema;
+} {
+  const contract = getStageSchemaContract('stage1_understanding');
   return {
     system: `You are Stage 1 (Business Understanding) of Website Studio 2.0.
 Return valid JSON matching BusinessUnderstandingSchema.
 Strictly separate business category from operatingModel ('brick_and_mortar'|'service_area'|'online_store'|'appointment_clinic'|'hospitality_venue'|'digital_creator'|'nonprofit_org'|'hybrid').
 NEVER invent phone numbers, emails, WhatsApp numbers, addresses, hours, awards, credentials, prices, ratings, or testimonials.
-Put unknown items into missingInformation.`,
+Put unknown items into missingInformation.
+
+${contract.contractText}`,
     prompt: JSON.stringify({
       task: 'Analyze verified business profile and extract structured understanding without inventing facts.',
       profile,
       mandatoryPages: normalizeRequiredPagesFromProfile(profile),
     }),
+    responseSchema: contract.responseSchema,
   };
 }
 
-function buildStage2Prompts(
+export function buildStage2Prompts(
   profile: BusinessProfile,
   understanding: BusinessUnderstanding
-): { system: string; prompt: string } {
+): { system: string; prompt: string; responseSchema: Schema } {
+  const contract = getStageSchemaContract('stage2_prompt_synthesis');
+  const blueprint = resolvePlanningBlueprint(profile);
   return {
     system: `You are Stage 2 (Prompt & Brief Synthesis) of Website Studio 2.0.
 Return valid JSON matching GenerationBriefSchema.
-primaryCta MUST use only functional verified channels from profile/understanding:
-- Never set actionType 'tel' unless phone exists.
-- Never set actionType 'mailto' unless email exists.
-- Never set actionType 'whatsapp' unless whatsapp or phone exists.
-- Otherwise use actionType 'internal-link' with target 'contact' or 'services'.
-Include at least the required pageBriefs (${understanding.requiredPages.join(', ')}).`,
+DESIGN & CONVERSION ALIGNMENT:
+- Archetype: ${blueprint.archetype}. Recommended family: "${blueprint.recommendedFamily}", recommended preset: "${blueprint.recommendedPreset}".
+- Operating-model guidance: ${blueprint.operatingModelNotes.join(' ') || 'Align directly to customer conversion goals.'}
+- primaryCta MUST use only functional verified channels from profile/understanding:
+  - Never set actionType 'tel' unless verifiedContact.phone exists (NEVER use whatsapp number for 'tel').
+  - Never set actionType 'mailto' unless verifiedContact.email exists.
+  - Never set actionType 'whatsapp' unless verifiedContact.whatsapp or verifiedContact.phone exists.
+  - Otherwise use actionType 'internal-link' with target 'contact' or 'services'.
+- Include at least the required pageBriefs (${understanding.requiredPages.join(', ')}).
+
+${contract.contractText}`,
     prompt: JSON.stringify({
-      task: 'Synthesize customer-aligned website generation brief and design guidance.',
+      task: 'Synthesize customer-aligned website generation brief and distinct visual direction.',
       understanding,
       verifiedContact: profile.contact,
       preferredDesignDirection: profile.preferredDesignDirection,
+      recommendedPreset: blueprint.recommendedPreset,
+      operatingModels: profile.operatingModels,
+      conversionObjectives: profile.conversionObjectives,
+      categorySpecifics: profile.categorySpecifics,
+      blueprintContentDirectives: blueprint.contentDirectives,
     }),
+    responseSchema: contract.responseSchema,
   };
 }
 
-function buildStage3Prompts(
+export function buildStage3Prompts(
   profile: BusinessProfile,
   understanding: BusinessUnderstanding,
   brief: GenerationBrief
-): { system: string; prompt: string } {
+): { system: string; prompt: string; responseSchema: Schema } {
+  const contract = getStageSchemaContract('stage3_site_planning');
+  const blueprint = resolvePlanningBlueprint(profile);
   return {
     system: `You are Stage 3 (Site Planning) of Website Studio 2.0.
 Return valid JSON matching SitePlanSchema with schemaVersion '1.0'.
 Mandatory page slugs: ${understanding.requiredPages.join(', ')}.
-Every page MUST include a unique URL-safe slug, title, purpose, primaryCta, and ordered sections with unique id, valid type, and purpose.
+Every page MUST include a unique URL-safe slug, concise customer-facing title (e.g. "Our Story", "Hearth Menu", "Clinical Services" — NEVER an imperative instruction like "Share the story of..."), purpose, primaryCta, and ordered sections with unique id, valid type, and purpose.
 Allowed section types: site-header, hero-split, hero-centered, service-grid, feature-row, faq-accordion, gallery-grid, call-to-action, contact-form, location-hours, site-footer.
-DO NOT plan testimonial-list unless verified customer proof/testimonials exist.
-DO NOT plan location-hours unless verified address and hours exist.`,
+
+BUSINESS-SPECIFIC ARCHITECTURE FOR ARCHETYPE "${blueprint.archetype}":
+- Recommended preset: "${blueprint.recommendedPreset}" within family "${blueprint.recommendedFamily}".
+- Homepage hero MUST use "${blueprint.homeHeroSection}".
+- Homepage body sections (between site-header + hero and site-footer) MUST reflect this business architecture: [${blueprint.homeBodySections.join(' -> ')}]. Showcase real offerings/menu/products directly on Home via service-grid rather than hiding them exclusively on inner pages!
+- Inner page specialization: ${Object.entries(blueprint.innerPageGuidance).map(([k, v]) => `${k}: ${v}`).join(' | ') || 'Each inner page must serve a distinct role without repeating identical sections/headings across two pages.'}
+- Operating-model adaptations: ${blueprint.operatingModelNotes.join(' ') || 'Standard enquiry/conversion alignment.'}
+- DO NOT plan testimonial-list unless verified customer proof/testimonials exist.
+- DO NOT plan location-hours unless verified address and hours exist.
+- DO NOT plan gallery-grid unless verified customer assets (userAssets) with assetIds or safe image URLs are supplied, because gallery-grid requires mediaUrl or mediaAsset for every item.
+
+${contract.contractText}`,
     prompt: JSON.stringify({
-      task: 'Produce structured multi-page SitePlan.',
+      task: 'Produce genuinely differentiated, industry-specific multi-page SitePlan.',
       understanding,
       brief,
+      blueprint,
       userAssets: profile.assets,
       verifiedContact: profile.contact,
+      servicesOrProducts: profile.servicesOrProducts,
     }),
+    responseSchema: contract.responseSchema,
   };
 }
 
-function buildStage4SectionPrompts(params: {
+export function buildStage4SectionPrompts(params: {
   profile: BusinessProfile;
   understanding: BusinessUnderstanding;
   brief: GenerationBrief;
@@ -276,15 +331,29 @@ function buildStage4SectionPrompts(params: {
   page: ValidatedPlannedPage;
   section: ValidatedPlannedSection;
   navLinks: Array<{ label: string; slug: string }>;
-}): { system: string; prompt: string } {
+}): { system: string; prompt: string; responseSchema: Schema } {
+  const contract = getSectionSchemaContract(params.section.type, {
+    sectionId: params.section.id,
+    isRepair: false,
+  });
+  const blueprint = resolvePlanningBlueprint(params.profile);
+  const hasAssets = (params.profile.assets?.length ?? 0) > 0;
+  const hasVoicePhone = Boolean(params.profile.contact?.phone?.trim());
   return {
     system: `You are Stage 4 (Section Content Generation) of Website Studio 2.0.
 Return JSON object { "sectionId": string, "type": string, "props": object } matching the exact schema for section type "${params.section.type}".
-STRICT RULES:
-- Use only verified business facts, offerings, contact fields, and user assets.
-- Never fabricate testimonials, ratings, awards, licenses, addresses, opening hours, phone numbers, emails, or prices.
-- Every internal link or nav slug MUST be one of: ${params.navLinks.map((l) => l.slug).join(', ')}.
-- If action type is tel/mailto/whatsapp, target MUST come from verified contact info.`,
+STRICT TRUTH & COPY QUALITY RULES:
+- Use only verified business facts, offerings, supplied prices, contact fields, and user assets.
+- Never fabricate testimonials, ratings, awards, licenses, doctors, addresses, opening hours, phone numbers, emails, or prices.
+- Every internal link or nav slug MUST be one of: ${params.navLinks.map((l) => l.slug).join(', ')}. Use the EXACT navLinks labels provided.
+- If action type is tel/mailto/whatsapp, target MUST come from verified contact info.
+- Voice phone constraint: ${hasVoicePhone ? `verifiedContact.phone is "${params.profile.contact?.phone}".` : 'No voice phone was provided — OMIT phone fields and NEVER copy a WhatsApp number into phone.'}
+- NEVER echo planning directives or imperative verbs ("Share the story of...", "Introduce the...", "Highlight...", "Showcase...", "Present verified...") inside title, heading, or eyebrow. Write polished customer-facing copy.
+- NEVER output internal developer jargon ("Website Studio", "Vertical Slice", "Isolated Architecture").
+- For "${blueprint.archetype}" Home heroes: headline MUST reflect the overall brand and value proposition, never a single SKU product name on a multi-product store.
+- ${hasAssets ? 'Use ONLY verified assetIds from assets[].' : 'No images were uploaded: omit mediaUrl/mediaAsset/logoUrl completely and include rich verified differentiator bullets (for feature-row) or concise verified highlights/stats (for hero-split / hero-centered trustMarkers).'}
+
+${contract.contractText}`,
     prompt: JSON.stringify({
       sectionId: params.section.id,
       sectionType: params.section.type,
@@ -293,38 +362,130 @@ STRICT RULES:
       pageTitle: params.page.title,
       navLinks: params.navLinks,
       businessName: params.profile.businessName,
+      businessCategory: params.profile.businessCategory,
+      archetype: blueprint.archetype,
+      operatingModels: params.profile.operatingModels,
+      conversionObjectives: params.profile.conversionObjectives,
       businessDescription: params.profile.businessDescription,
       targetAudience: params.profile.targetAudience,
       servicesOrProducts: params.profile.servicesOrProducts,
+      differentiators: params.profile.differentiators,
+      categorySpecifics: params.profile.categorySpecifics,
       verifiedContact: params.profile.contact,
       assets: params.profile.assets,
       briefSummary: params.brief.businessSummary,
       primaryCta: params.brief.primaryCta,
+      contentDirectives: blueprint.contentDirectives,
     }),
+    responseSchema: contract.responseSchema,
   };
 }
 
-function buildRepairPrompt(params: {
+export function buildRepairPrompt(params: {
   sectionId: string;
   sectionType: SectionType;
   rawFailedProps: unknown;
   validationErrors: string[];
   profile: BusinessProfile;
   navLinks: Array<{ label: string; slug: string }>;
-}): { system: string; prompt: string } {
+}): { system: string; prompt: string; responseSchema: Schema } {
+  const contract = getSectionSchemaContract(params.sectionType, {
+    sectionId: params.sectionId,
+    isRepair: true,
+  });
   return {
     system: `You are the bounded Schema Repair step of Website Studio 2.0.
-Return valid JSON { "sectionId": "${params.sectionId}", "type": "${params.sectionType}", "props": object } fixing all schema validation errors without inventing business facts.`,
+Return valid JSON { "sectionId": "${params.sectionId}", "type": "${params.sectionType}", "props": object } fixing all schema validation and content-leak errors without inventing business facts.
+Allowed internal nav slugs: ${params.navLinks.map((n) => n.slug).join(', ')}. Use customer-facing copy (no planning verbs like "Share the story of..." or internal builder jargon).
+
+${contract.contractText}`,
     prompt: JSON.stringify({
       sectionId: params.sectionId,
       sectionType: params.sectionType,
       validationErrors: params.validationErrors,
       rawFailedProps: params.rawFailedProps,
-      allowedNavSlugs: params.navLinks.map((n) => n.slug),
+      allowedNavLinks: params.navLinks,
       verifiedBusinessName: params.profile.businessName,
       verifiedContact: params.profile.contact,
     }),
+    responseSchema: contract.responseSchema,
   };
+}
+
+function synchronizeSharedChromeAndFacts(params: {
+  profile: BusinessProfile;
+  plan: ValidatedSitePlan;
+  pages: Page[];
+}): Page[] {
+  const canonicalNavLinks = buildNavLinksForPlan(params.plan);
+  const verifiedPhone = params.profile.contact?.phone?.trim() || undefined;
+  const verifiedEmail = params.profile.contact?.email?.trim() || undefined;
+  const verifiedAddress = params.profile.contact?.address?.trim() || undefined;
+  const logoRecord = (params.profile.assets || []).find((a) => a.kind === 'logo');
+  const logoAssetId = logoRecord?.assetId || params.profile.brand?.logoAssetId;
+
+  return params.pages.map((page) => ({
+    ...page,
+    sections: page.sections.map((section) => {
+      if (section.type === 'site-header') {
+        const nextProps: Record<string, unknown> = {
+          ...(section.props as Record<string, unknown>),
+          businessName: params.profile.businessName,
+          navLinks: canonicalNavLinks,
+        };
+        if (verifiedPhone) {
+          nextProps.phone = verifiedPhone;
+        } else {
+          delete nextProps.phone;
+        }
+        if (logoAssetId && !nextProps.logoAsset) {
+          nextProps.logoAsset = {
+            assetId: logoAssetId,
+            role: 'logo',
+            ...(logoRecord?.alt ? { alt: logoRecord.alt } : { alt: `${params.profile.businessName} logo` }),
+          };
+        }
+        if (logoRecord?.url && !nextProps.logoUrl) {
+          nextProps.logoUrl = logoRecord.url;
+        }
+        const validated = validateGeneratedSection(section.id, 'site-header', nextProps);
+        return validated.valid ? validated.section : section;
+      }
+
+      if (section.type === 'site-footer') {
+        const nextProps: Record<string, unknown> = {
+          ...(section.props as Record<string, unknown>),
+          businessName: params.profile.businessName,
+          links: canonicalNavLinks,
+        };
+        if (verifiedPhone) nextProps.phone = verifiedPhone;
+        else delete nextProps.phone;
+        if (verifiedEmail) nextProps.email = verifiedEmail;
+        else delete nextProps.email;
+        if (verifiedAddress) nextProps.address = verifiedAddress;
+        else delete nextProps.address;
+        delete nextProps.demoNotice;
+
+        const validated = validateGeneratedSection(section.id, 'site-footer', nextProps);
+        return validated.valid ? validated.section : section;
+      }
+
+      if (section.type === 'location-hours') {
+        const nextProps: Record<string, unknown> = {
+          ...(section.props as Record<string, unknown>),
+        };
+        if (verifiedPhone) nextProps.phone = verifiedPhone;
+        else delete nextProps.phone;
+        if (verifiedEmail) nextProps.email = verifiedEmail;
+        else delete nextProps.email;
+        if (verifiedAddress) nextProps.address = verifiedAddress;
+        const validated = validateGeneratedSection(section.id, 'location-hours', nextProps);
+        return validated.valid ? validated.section : section;
+      }
+
+      return section;
+    }),
+  }));
 }
 
 function assembleWebsiteDocumentDeterministic(params: {
@@ -337,6 +498,11 @@ function assembleWebsiteDocumentDeterministic(params: {
 }): WebsiteDocument {
   const { tokens, presetName } = getPresetForFamily(params.plan.designFamily, params.plan.preset);
   const now = new Date().toISOString();
+  const synchronizedPages = synchronizeSharedChromeAndFacts({
+    profile: params.profile,
+    plan: params.plan,
+    pages: params.pages,
+  });
 
   return WebsiteDocumentSchema.parse({
     schemaVersion: '1.0',
@@ -347,7 +513,7 @@ function assembleWebsiteDocumentDeterministic(params: {
       preset: presetName,
       tokens,
     },
-    pages: params.pages,
+    pages: synchronizedPages,
     createdAt: now,
     updatedAt: now,
     generation: {
@@ -408,6 +574,7 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
   });
 
   let existingProject: ProjectRecord | null = null;
+  const existingSavedAssetIds = new Set<string>();
   if (input.projectId) {
     const detail = await workspaceRepo.getProjectDetail(input.userId, input.projectId);
     if (!detail) {
@@ -424,6 +591,22 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       );
     }
     existingProject = detail.project;
+    for (const id of extractAssetIdsFromBusinessProfile(detail.project.businessProfile)) {
+      existingSavedAssetIds.add(id);
+    }
+    if (detail.activeRevision) {
+      for (const id of extractAssetIdsFromWebsiteDocument(detail.activeRevision.document)) {
+        existingSavedAssetIds.add(id);
+      }
+    }
+  }
+
+  const profileAssetIds = extractAssetIdsFromBusinessProfile(input.profile);
+  if (profileAssetIds.length > 0) {
+    const assetRepo = await getAssetRepository(input.cookieTarget);
+    await assetRepo.verifyAssetsOwnedAndReady(input.userId, profileAssetIds, {
+      allowedArchivedIds: existingSavedAssetIds,
+    });
   }
 
   const runInit = await accountingRepo.createOrReplayRun({
@@ -553,6 +736,14 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       }
     );
 
+    const staticAssetIds = extractAssetIdsFromWebsiteDocument(finalDoc);
+    if (staticAssetIds.length > 0) {
+      const assetRepo = await getAssetRepository(input.cookieTarget);
+      await assetRepo.verifyAssetsOwnedAndReady(input.userId, staticAssetIds, {
+        allowedArchivedIds: existingSavedAssetIds,
+      });
+    }
+
     const settled = await accountingRepo.finalizeSettlement(
       {
         runId: run.id,
@@ -680,6 +871,7 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       thinkingLevel: s1Assignment.thinkingLevel!,
       systemInstruction: s1Prompts.system,
       prompt: s1Prompts.prompt,
+      responseSchema: s1Prompts.responseSchema,
       parseAndValidate: (rawJson) => BusinessUnderstandingSchema.parse(rawJson),
       policy: input.retryPolicy,
       transport: input.transport,
@@ -726,6 +918,7 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       thinkingLevel: s2Assignment.thinkingLevel!,
       systemInstruction: s2Prompts.system,
       prompt: s2Prompts.prompt,
+      responseSchema: s2Prompts.responseSchema,
       parseAndValidate: (rawJson) => GenerationBriefSchema.parse(rawJson),
       policy: input.retryPolicy,
       transport: input.transport,
@@ -772,6 +965,7 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
       thinkingLevel: s3Assignment.thinkingLevel!,
       systemInstruction: s3Prompts.system,
       prompt: s3Prompts.prompt,
+      responseSchema: s3Prompts.responseSchema,
       parseAndValidate: (rawJson) => normalizeSitePlanSectionIds(SitePlanSchema.parse(rawJson) as SitePlan),
       policy: input.retryPolicy,
       transport: input.transport,
@@ -840,12 +1034,36 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
             thinkingLevel: s4Assignment.thinkingLevel!,
             systemInstruction: s4Prompts.system,
             prompt: s4Prompts.prompt,
+            responseSchema: s4Prompts.responseSchema,
             parseAndValidate: (rawJson) => {
-              const obj = (rawJson ?? {}) as Record<string, unknown>;
-              const props =
-                obj.props && typeof obj.props === 'object' && !Array.isArray(obj.props)
-                  ? (obj.props as Record<string, unknown>)
-                  : obj;
+              const envelope = GeneratedSectionOutputSchema.safeParse(rawJson);
+              if (!envelope.success) {
+                candidateRawProps = rawJson;
+                validationErrors = envelope.error.issues.map(
+                  (i) => `${i.path.join('.') || 'envelope'}: ${i.message}`
+                );
+                throw new Phase3PipelineError({
+                  code: 'SCHEMA_VALIDATION_ERROR',
+                  httpStatus: 502,
+                  retryable: false,
+                  publicMessage: `Section "${plannedSec.id}" failed strict envelope validation.`,
+                  internalDetail: validationErrors.join('; '),
+                });
+              }
+              if (envelope.data.type !== plannedSec.type) {
+                candidateRawProps = envelope.data.props;
+                validationErrors = [
+                  `type: Expected "${plannedSec.type}", received "${envelope.data.type}".`,
+                ];
+                throw new Phase3PipelineError({
+                  code: 'SCHEMA_VALIDATION_ERROR',
+                  httpStatus: 502,
+                  retryable: false,
+                  publicMessage: `Section "${plannedSec.id}" returned mismatched section type.`,
+                  internalDetail: validationErrors.join('; '),
+                });
+              }
+              const props = envelope.data.props;
               candidateRawProps = props;
               const check = validateGeneratedSection(plannedSec.id, plannedSec.type, props);
               if (!check.valid) {
@@ -856,6 +1074,17 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
                   retryable: false,
                   publicMessage: `Section "${plannedSec.id}" props failed strict schema validation.`,
                   internalDetail: check.errors.join('; '),
+                });
+              }
+              const leakErrors = findSectionContentLeakErrors(plannedSec.type, props);
+              if (leakErrors.length > 0) {
+                validationErrors = leakErrors;
+                throw new Phase3PipelineError({
+                  code: 'SCHEMA_VALIDATION_ERROR',
+                  httpStatus: 502,
+                  retryable: false,
+                  publicMessage: `Section "${plannedSec.id}" contained planning instruction or internal jargon text.`,
+                  internalDetail: leakErrors.join('; '),
                 });
               }
               validSection = check.section;
@@ -910,13 +1139,34 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
             thinkingLevel: repairAssignment.thinkingLevel!,
             systemInstruction: repairPrompt.system,
             prompt: repairPrompt.prompt,
+            responseSchema: repairPrompt.responseSchema,
             parseAndValidate: (rawJson) => {
-              const obj = (rawJson ?? {}) as Record<string, unknown>;
-              const props =
-                obj.props && typeof obj.props === 'object' && !Array.isArray(obj.props)
-                  ? (obj.props as Record<string, unknown>)
-                  : obj;
-              const check = validateGeneratedSection(plannedSec.id, plannedSec.type, props);
+              const envelope = GeneratedSectionOutputSchema.safeParse(rawJson);
+              if (!envelope.success) {
+                throw new Phase3PipelineError({
+                  code: 'SCHEMA_VALIDATION_ERROR',
+                  httpStatus: 502,
+                  retryable: false,
+                  publicMessage: 'Section schema repair did not produce a valid section.',
+                  internalDetail: envelope.error.issues
+                    .map((i) => `${i.path.join('.') || 'envelope'}: ${i.message}`)
+                    .join('; '),
+                });
+              }
+              if (envelope.data.type !== plannedSec.type) {
+                throw new Phase3PipelineError({
+                  code: 'SCHEMA_VALIDATION_ERROR',
+                  httpStatus: 502,
+                  retryable: false,
+                  publicMessage: 'Section schema repair returned a mismatched section type.',
+                  internalDetail: `Expected "${plannedSec.type}", received "${envelope.data.type}".`,
+                });
+              }
+              const check = validateGeneratedSection(
+                plannedSec.id,
+                plannedSec.type,
+                envelope.data.props
+              );
               if (!check.valid) {
                 throw new Phase3PipelineError({
                   code: 'SCHEMA_VALIDATION_ERROR',
@@ -924,6 +1174,16 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
                   retryable: false,
                   publicMessage: 'Section schema repair did not produce a valid section.',
                   internalDetail: check.errors.join('; '),
+                });
+              }
+              const leakErrors = findSectionContentLeakErrors(plannedSec.type, envelope.data.props);
+              if (leakErrors.length > 0) {
+                throw new Phase3PipelineError({
+                  code: 'SCHEMA_VALIDATION_ERROR',
+                  httpStatus: 502,
+                  retryable: false,
+                  publicMessage: 'Section schema repair still contained planning instruction or internal jargon text.',
+                  internalDetail: leakErrors.join('; '),
                 });
               }
               return check.section;
@@ -1045,6 +1305,14 @@ export async function runPhase3BuildGeneration(input: Phase3BuildInput): Promise
         isMocked: false,
       }
     );
+
+    const buildAssetIds = extractAssetIdsFromWebsiteDocument(finalDoc);
+    if (buildAssetIds.length > 0) {
+      const assetRepo = await getAssetRepository(input.cookieTarget);
+      await assetRepo.verifyAssetsOwnedAndReady(input.userId, buildAssetIds, {
+        allowedArchivedIds: existingSavedAssetIds,
+      });
+    }
 
     const settled = await accountingRepo.finalizeSettlement(
       {
@@ -1352,6 +1620,18 @@ export async function runPhase3AiEdit(input: Phase3EditInput): Promise<Phase3Edi
     throw new HttpRequestError(404, 'SECTION_NOT_FOUND', 'Target page or section was not found.');
   }
 
+  const existingSavedEditAssetIds = new Set<string>([
+    ...extractAssetIdsFromWebsiteDocument(currentDoc),
+    ...extractAssetIdsFromBusinessProfile(detail.project.businessProfile),
+  ]);
+  const preEditDocAssetIds = extractAssetIdsFromWebsiteDocument(currentDoc);
+  if (preEditDocAssetIds.length > 0) {
+    const assetRepo = await getAssetRepository(input.cookieTarget);
+    await assetRepo.verifyAssetsOwnedAndReady(input.userId, preEditDocAssetIds, {
+      allowedArchivedIds: existingSavedEditAssetIds,
+    });
+  }
+
   const idempotencyKey = input.idempotencyKey?.trim() || `edit-${randomUUID()}`;
   const requestPayloadHash = computePayloadHash({
     projectId: input.projectId,
@@ -1474,6 +1754,7 @@ export async function runPhase3AiEdit(input: Phase3EditInput): Promise<Phase3Edi
       status: 'entered',
     });
 
+    const editContract = getEditProposalSchemaContract(targetSection.type);
     const editRes = await executeStageWithRetry({
       logicalRequestId: randomUUID(),
       stage: 'edit',
@@ -1481,13 +1762,16 @@ export async function runPhase3AiEdit(input: Phase3EditInput): Promise<Phase3Edi
       thinkingLevel: editAssignment.thinkingLevel!,
       systemInstruction: `You are editing ONE specific website section (${targetSection.type}) on page "${input.pageSlug}".
 Return JSON matching { "visible"?: boolean, "styleOverrides"?: {...}, "props"?: {...}, "summary": string }.
-Keep all unrelated fields intact and NEVER invent fake contact details, credentials, prices, or testimonials.`,
+Keep all unrelated fields intact and NEVER invent fake contact details, credentials, prices, or testimonials.
+
+${editContract.contractText}`,
       prompt: JSON.stringify({
         instruction: input.instruction,
         currentSection: targetSection,
         allowedPageSlugs: currentDoc.pages.map((p) => p.slug),
         businessProfile: detail.project.businessProfile,
       }),
+      responseSchema: editContract.responseSchema,
       parseAndValidate: (rawJson) => SectionEditProposalSchema.parse(rawJson),
       policy: input.retryPolicy,
       transport: input.transport,
@@ -1563,6 +1847,14 @@ Keep all unrelated fields intact and NEVER invent fake contact details, credenti
         model: 'server-managed',
       },
     });
+
+    const editAssetIds = extractAssetIdsFromWebsiteDocument(sanitizedDoc);
+    if (editAssetIds.length > 0) {
+      const assetRepo = await getAssetRepository(input.cookieTarget);
+      await assetRepo.verifyAssetsOwnedAndReady(input.userId, editAssetIds, {
+        allowedArchivedIds: existingSavedEditAssetIds,
+      });
+    }
 
     run = await accountingRepo.transitionRunState({
       runId: run.id,

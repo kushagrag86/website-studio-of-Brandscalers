@@ -1,7 +1,14 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
-import { WebsiteDocumentSchema } from '@/engine/schemas/website-document';
+import {
+  BusinessProfileSchema,
+  extractAssetIdsFromBusinessProfile,
+} from '@/engine/schemas/business-profile';
+import {
+  extractAssetIdsFromWebsiteDocument,
+  WebsiteDocumentSchema,
+} from '@/engine/schemas/website-document';
+import { getAssetRepository } from '@/lib/assets';
 import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
@@ -46,6 +53,17 @@ export async function POST(req: NextRequest) {
     await enforceUserRateLimit(user.id, 'project_write');
 
     const body = await parseBoundedJson(req, CreateProjectBodySchema);
+    const assetIds = Array.from(
+      new Set([
+        ...extractAssetIdsFromBusinessProfile(body.businessProfile),
+        ...(body.initialDocument ? extractAssetIdsFromWebsiteDocument(body.initialDocument) : []),
+      ])
+    );
+    if (assetIds.length > 0) {
+      const assetRepo = await getAssetRepository(cookieContext.target);
+      await assetRepo.verifyAssetsOwnedAndReady(user.id, assetIds);
+    }
+
     const repo = await getWorkspaceRepository(cookieContext.target);
 
     const project = await repo.createProject({

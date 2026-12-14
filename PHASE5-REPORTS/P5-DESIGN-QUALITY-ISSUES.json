@@ -1,0 +1,103 @@
+{
+  "phase": "phase5-design-quality-remediation",
+  "generatedAt": "2026-12-14",
+  "repository": "kushagrag86/website-studio-of-Brandscalers",
+  "baseCommit": "079ace0",
+  "technicalPhase5Verdict": "CONDITIONAL PASS",
+  "visualQualityVerdict": "PASS",
+  "auditOverrideModels": "gemini-3.5-flash-lite (temporary audit-only env override across stages 1-4 and repair; production defaults unchanged)",
+  "resolvedDesignQualityIssues": [
+    {
+      "id": "VIS-MEDIA-001",
+      "severity": "P0",
+      "status": "resolved",
+      "summary": "Eliminated literal '[Featured Business Image]' and '[Feature Image]' wireframe rectangles when mediaUrl/mediaAsset are absent; added shared resolveRendererMediaSrc asset-binding support across SiteHeader, HeroSplit, FeatureRow, ServiceGrid, GalleryGrid, and TestimonialList.",
+      "evidence": [
+        "src/engine/renderer/asset-utils.ts",
+        "src/engine/renderer/components/HeroSplit.tsx",
+        "src/engine/renderer/components/FeatureRow.tsx",
+        "tests/phase5/design-quality.test.ts"
+      ]
+    },
+    {
+      "id": "VIS-BRAND-001",
+      "severity": "P0",
+      "status": "resolved",
+      "summary": "Removed internal 'Website Studio 2.0 Vertical Slice · Isolated Architecture' and schema default watermarks via SiteFooter/SiteFooterPropsSchema and filterPublicFooterNotice; removed unconditional padlock emoji prefix on CallToAction reassuranceNote; replaced raw emojis and clinic-biased heading in LocationHours/SiteHeader.",
+      "evidence": [
+        "src/engine/schemas/website-document.ts",
+        "src/engine/renderer/components/SiteFooter.tsx",
+        "src/engine/renderer/components/CallToAction.tsx",
+        "src/engine/renderer/components/LocationHours.tsx"
+      ]
+    },
+    {
+      "id": "VIS-LAYOUT-001",
+      "severity": "P1",
+      "status": "resolved",
+      "summary": "Added .hdr-actions spacing and SVG phone icon, scoped compact mobile header button overrides to .hdr-bar .btn.btn-primary / .hdr-bar .hdr-cta, prevented 390px header toggle/brand clipping, and fixed desktop-derived vw H1 font clipping using min(Xvw, Ycqw) + overflow-wrap: break-word.",
+      "evidence": [
+        "src/engine/renderer/components/SiteHeader.tsx",
+        "src/styles/builder-ui.css",
+        "src/engine/renderer/components/HeroCentered.tsx",
+        "PHASE5-REPORTS/visual-audit/design-quality-v2/browser-diagnostics.json"
+      ]
+    },
+    {
+      "id": "VIS-NAV-001",
+      "severity": "P1",
+      "status": "resolved",
+      "summary": "Deterministically synchronized canonical Stage 3 navLinks labels/order, header brand/phone/logoAsset, and footer links across every page during Stage 5 assembly; added completeness blockers for cross-page header drift and WhatsApp/fabricated phone swaps.",
+      "evidence": [
+        "src/engine/generation/phase3-pipeline.ts",
+        "src/engine/generation/completeness-gate.ts",
+        "tests/phase5/design-quality.test.ts"
+      ]
+    },
+    {
+      "id": "VIS-TPL-001",
+      "severity": "P1",
+      "status": "resolved",
+      "summary": "Introduced curated industry presets ('Clinical teal', 'Modern commerce', 'Artisan warmth') and 14-archetype + operating-model planning blueprints; Restaurant Home highlights signature dishes w/ prices + location, Clinic Home surfaces services + verified stats + FAQ accordion, Ecommerce Home pairs brand hero + SKU catalog w/ WhatsApp CTA; rejected planning-instruction headings in Stage 4/Repair and completeness checks.",
+      "evidence": [
+        "src/engine/design/presets.ts",
+        "src/engine/generation/planning-blueprints.ts",
+        "PHASE5-REPORTS/visual-audit/design-quality-v2/generation-evidence.json"
+      ]
+    },
+    {
+      "id": "VIS-PREVIEW-001",
+      "severity": "P2",
+      "status": "resolved",
+      "summary": "Raised desktop .preview-viewport-frame maxWidth from 1280px to 1440px and applied flex-shrink: 0; overflow-x: clip; overflow-y: visible so .preview-container scrolls cleanly.",
+      "evidence": [
+        "src/app/page.tsx",
+        "src/styles/builder-ui.css",
+        "PHASE5-REPORTS/visual-audit/design-quality-v2/browser-diagnostics.json"
+      ]
+    }
+  ],
+  "openIssues": [
+    {
+      "id": "GEN-BLOCKER-001",
+      "severity": "critical_blocker",
+      "area": "src/engine/generation/model-routing.ts / Google Gemini API (gemini-3.8-flash)",
+      "reason": "Default production model gemini-3.8-flash for Stages 1-2 previously timed out (~43.8s 504 DEADLINE_EXCEEDED / 503 UNAVAILABLE); production routing defaults remain untouched pending owner sign-off.",
+      "nextAction": "Verify gemini-3.8-flash upstream availability or formally approve routing update."
+    },
+    {
+      "id": "VERIFY-BLOCKED-002",
+      "severity": "verification_blocked",
+      "area": "supabase/migrations/202612140001_phase5_remediation.sql & tests/integration/supabase.local.spec.ts",
+      "reason": "Docker Desktop Engine unavailable on host during verification, preventing live local Supabase migration and supabase.local.spec.ts re-execution.",
+      "nextAction": "Start Docker Desktop and run npx supabase start; npx supabase migration up --local; RUN_LOCAL_SUPABASE_TESTS=true npx vitest run tests/integration/supabase.local.spec.ts."
+    },
+    {
+      "id": "P5-ROADMAP-PENDING",
+      "severity": "planned_next_phases",
+      "area": "P5.5 renderer/a11y/SEO QA, P5.6 scheduled orphan-asset cleanup, P5.7 final integration, and Phase 3 abandoned-run recovery / fallback replay follow-ups",
+      "reason": "Explicitly deferred outside Phase 5 Design Quality Remediation scope.",
+      "nextAction": "Proceed to remaining Phase 5 subphases (P5.5-P5.7) upon owner approval."
+    }
+  ]
+}

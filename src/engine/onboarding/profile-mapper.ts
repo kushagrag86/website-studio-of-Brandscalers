@@ -1,5 +1,6 @@
 import { AdaptiveQuestion, QuestionAnswerMap } from '../schemas/adaptive-question';
 import {
+  type Asset,
   BusinessProfile,
   BusinessProfileSchema,
   ConversionObjective,
@@ -32,6 +33,8 @@ export interface OnboardingBuildProfileInput {
   answers: QuestionAnswerMap;
   selectedPages: string[];
   designDirection?: 'local-service' | 'editorial' | 'modern' | 'creative' | 'choose_for_me';
+  assets?: Asset[];
+  logoAssetId?: string;
 }
 
 export interface OnboardingValidationResult {
@@ -369,7 +372,8 @@ export function buildBusinessProfileFromOnboarding(
     requiredPages: normalizedPages,
     contactMethod,
     ...(contactObj ? { contact: contactObj } : {}),
-    assets: [],
+    ...(input.logoAssetId ? { brand: { logoAssetId: input.logoAssetId } } : {}),
+    assets: input.assets ? [...input.assets] : [],
     businessDescription: finalDescription,
     ...(websiteRaw ? { existingWebsiteUrl: websiteRaw } : {}),
     ...(socialLinks ? { socialLinks } : {}),
@@ -542,6 +546,8 @@ export interface HydratedWizardState {
   answers: QuestionAnswerMap;
   selectedPages: string[];
   designDirection: 'local-service' | 'editorial' | 'modern' | 'creative' | 'choose_for_me';
+  assets: Asset[];
+  logoAssetId?: string;
 }
 
 /**
@@ -737,5 +743,10 @@ export function hydrateWizardFromBusinessProfile(profile: BusinessProfile): Hydr
         ? [...profile.requiredPages]
         : ['home', 'about', 'services', 'contact'],
     designDirection: profile.preferredDesignDirection || 'choose_for_me',
+    assets: profile.assets ? [...profile.assets] : [],
+    logoAssetId:
+      profile.brand?.logoAssetId ||
+      profile.assets?.find((a) => a.kind === 'logo')?.assetId ||
+      undefined,
   };
 }

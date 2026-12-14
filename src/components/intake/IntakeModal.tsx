@@ -2,11 +2,14 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  type Asset as ProfileAsset,
   BusinessProfile,
   ConversionObjective,
   OperatingModelType,
 } from '@/engine/schemas/business-profile';
 import { WebsiteDocument } from '@/engine/schemas/website-document';
+import { AssetLibraryModal } from '@/components/assets/AssetLibraryModal';
+import type { PublicAssetSummary } from '@/lib/assets/types';
 import { Archetype, BusinessInference } from '@/engine/schemas/inference';
 import { QuestionAnswerMap } from '@/engine/schemas/adaptive-question';
 import {
@@ -183,6 +186,13 @@ export const IntakeModal: React.FC<Props> = ({
   const [designStyle, setDesignStyle] = useState<
     'choose_for_me' | 'local-service' | 'editorial' | 'modern' | 'creative'
   >(() => initialHydrated?.designDirection ?? 'choose_for_me');
+  const [selectedAssets, setSelectedAssets] = useState<ProfileAsset[]>(
+    () => initialHydrated?.assets ?? []
+  );
+  const [logoAssetId, setLogoAssetId] = useState<string | undefined>(
+    () => initialHydrated?.logoAssetId
+  );
+  const [intakeAssetPickerTarget, setIntakeAssetPickerTarget] = useState<'logo' | 'photo' | null>(null);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [stepError, setStepError] = useState<string | null>(null);
@@ -225,6 +235,8 @@ export const IntakeModal: React.FC<Props> = ({
       });
       setSelectedPages(hydrated.selectedPages);
       setDesignStyle(hydrated.designDirection);
+      setSelectedAssets(hydrated.assets);
+      setLogoAssetId(hydrated.logoAssetId);
     } else {
       setBusinessName('');
       setCategory('Not sure / Recommend for me');
@@ -235,6 +247,8 @@ export const IntakeModal: React.FC<Props> = ({
       setAnswers({ common_style_direction: 'choose_for_me' });
       setSelectedPages(['home', 'about', 'services', 'contact']);
       setDesignStyle('choose_for_me');
+      setSelectedAssets([]);
+      setLogoAssetId(undefined);
     }
   }, [isOpen, projectId, initialProfile]);
 
@@ -262,6 +276,8 @@ export const IntakeModal: React.FC<Props> = ({
         answers,
         selectedPages,
         designDirection: designStyle,
+        assets: selectedAssets,
+        logoAssetId,
       });
     } catch {
       return null;
@@ -276,6 +292,8 @@ export const IntakeModal: React.FC<Props> = ({
     answers,
     selectedPages,
     designStyle,
+    selectedAssets,
+    logoAssetId,
   ]);
 
   const completenessSummary = useMemo(
@@ -1218,6 +1236,136 @@ export const IntakeModal: React.FC<Props> = ({
                   </div>
                 );
               })}
+
+              {/* Optional Brand Logo & Photos Attachment (0 AI Credits) */}
+              <div
+                style={{
+                  background: '#0f172a',
+                  padding: 14,
+                  borderRadius: 8,
+                  border: '1px solid #334155',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                    Brand Logo & Real Business Photos
+                  </span>
+                  <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Optional · 0 Credits</span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.78rem', color: '#94a3b8' }}>
+                  Attach your logo or real business photography from your asset library. No stock or placeholder images are invented if left blank.
+                </p>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => setIntakeAssetPickerTarget('logo')}
+                    style={{ background: '#1e293b', color: '#bae6fd', border: '1px solid #0284c7', borderRadius: 6, padding: '6px 12px', fontSize: '0.8rem', cursor: 'pointer' }}
+                  >
+                    {logoAssetId ? '↻ Change Brand Logo' : '+ Attach Brand Logo'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIntakeAssetPickerTarget('photo')}
+                    style={{ background: '#1e293b', color: '#bae6fd', border: '1px solid #334155', borderRadius: 6, padding: '6px 12px', fontSize: '0.8rem', cursor: 'pointer' }}
+                  >
+                    + Add Business Photo ({selectedAssets.filter((a) => a.kind === 'photo').length})
+                  </button>
+                </div>
+
+                {selectedAssets.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {selectedAssets.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          background: '#1e293b',
+                          border: '1px solid #334155',
+                          borderRadius: 6,
+                          padding: '4px 8px',
+                          fontSize: '0.76rem',
+                        }}
+                      >
+                        {item.assetId && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={`/api/assets/${encodeURIComponent(item.assetId)}/content?variant=thumb`}
+                            alt={item.alt || item.kind}
+                            style={{ width: 28, height: 28, objectFit: 'cover', borderRadius: 4 }}
+                          />
+                        )}
+                        <span>
+                          {item.kind === 'logo' ? 'Logo' : 'Photo'}
+                          {item.alt ? `: ${item.alt.slice(0, 20)}` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAssets((prev) => prev.filter((a) => a.id !== item.id));
+                            if (item.kind === 'logo' && item.assetId === logoAssetId) {
+                              setLogoAssetId(undefined);
+                            }
+                          }}
+                          style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', fontSize: '0.8rem' }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {intakeAssetPickerTarget && (
+                <AssetLibraryModal
+                  isOpen={true}
+                  mode="select"
+                  projectId={projectId ?? null}
+                  defaultCategory={intakeAssetPickerTarget === 'logo' ? 'logo' : 'photo'}
+                  title={
+                    intakeAssetPickerTarget === 'logo'
+                      ? 'Attach Business Logo'
+                      : 'Add Business Photo'
+                  }
+                  onClose={() => setIntakeAssetPickerTarget(null)}
+                  onSelectAsset={(asset: PublicAssetSummary) => {
+                    if (intakeAssetPickerTarget === 'logo') {
+                      setLogoAssetId(asset.id);
+                      setSelectedAssets((prev) => [
+                        ...prev.filter((a) => a.kind !== 'logo'),
+                        {
+                          id: `logo-${asset.id}`,
+                          assetId: asset.id,
+                          kind: 'logo',
+                          source: 'user',
+                          alt: (asset.altText || asset.displayName).slice(0, 200),
+                        },
+                      ]);
+                    } else {
+                      setSelectedAssets((prev) => {
+                        if (prev.some((a) => a.assetId === asset.id)) return prev;
+                        return [
+                          ...prev,
+                          {
+                            id: `photo-${asset.id}`,
+                            assetId: asset.id,
+                            kind: 'photo',
+                            source: 'user',
+                            alt: (asset.altText || asset.displayName).slice(0, 200),
+                          },
+                        ];
+                      });
+                    }
+                    setIntakeAssetPickerTarget(null);
+                  }}
+                />
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8 }}>
                 <button

@@ -25,6 +25,8 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
       '202612070005_audit_hardening.sql',
       '202612120001_phase3_generation_accounting.sql',
       '202612130001_phase3_integrity_remediation.sql',
+      '202612130002_phase5_customer_assets.sql',
+      '202612140001_phase5_remediation.sql',
     ]);
   });
 
@@ -35,6 +37,8 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
       'public.credit_accounts',
       'public.credit_transactions',
       'public.rate_limit_buckets',
+      'public.customer_storage_quotas',
+      'public.customer_assets',
     ];
 
     for (const table of requiredTables) {
@@ -109,5 +113,27 @@ describe('Phase 2: SQL Migration Structure, RLS & Security Definer Static Audit'
     expect(remediationSql).toContain('function public.finalize_generation_settlement');
     expect(remediationSql).toContain('function public.transition_generation_run_state');
     expect(remediationSql).toContain('function public.purge_archived_accounting_before');
+
+    // Phase 5 private bucket, asset metadata RLS, and SECURITY DEFINER quota/retention RPCs
+    const phase5Sql = (
+      migrations.find((m) => m.file === '202612130002_phase5_customer_assets.sql')?.sql ?? ''
+    ).toLowerCase();
+    expect(phase5Sql).toContain("'customer-assets'");
+    expect(phase5Sql).toContain('false');
+    expect(phase5Sql).toContain('5242880');
+    expect(phase5Sql).toContain('revoke all on public.customer_assets from public, anon, authenticated;');
+    expect(phase5Sql).toContain('grant select on public.customer_assets to authenticated;');
+    expect(phase5Sql).toContain('revoke all on function public.reserve_customer_asset_upload');
+    expect(phase5Sql).toContain('revoke all on function public.finalize_customer_asset');
+    expect(phase5Sql).toContain('revoke all on function public.release_customer_asset_reservation');
+    expect(phase5Sql).toContain('revoke all on function public.archive_or_delete_customer_asset');
+
+    const phase5RemSql = (
+      migrations.find((m) => m.file === '202612140001_phase5_remediation.sql')?.sql ?? ''
+    ).toLowerCase();
+    expect(phase5RemSql).toContain('from public.customer_storage_quotas q');
+    expect(phase5RemSql).toContain('coalesce(ca.reserved_bytes, 0)');
+    expect(phase5RemSql).toContain('function public.finalize_customer_asset_checked');
+    expect(phase5RemSql).toContain('revoke all on function public.finalize_customer_asset_checked');
   });
 });

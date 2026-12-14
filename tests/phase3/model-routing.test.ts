@@ -197,5 +197,28 @@ describe('Phase 3: Model Routing, Client Override Protection & Bounded Retries (
     expect(tempRateLimit.code).toBe('PROVIDER_RATE_LIMITED');
     expect(tempRateLimit.retryable).toBe(true);
     expect(tempRateLimit.retryAfterMs).toBe(2000);
+
+    const googleRpmQuotaMsg = classifyGeminiProviderError(
+      Object.assign(
+        new Error(
+          '429 RESOURCE_EXHAUSTED: You exceeded your current quota, GenerateRequestsPerMinutePerProjectPerModel limit exceeded. Please retry in 24.5s.'
+        ),
+        { status: 429 }
+      )
+    );
+    expect(googleRpmQuotaMsg.code).toBe('PROVIDER_RATE_LIMITED');
+    expect(googleRpmQuotaMsg.retryable).toBe(true);
+    expect(googleRpmQuotaMsg.retryAfterMs).toBe(24500);
+
+    const googleDailyQuotaMsg = classifyGeminiProviderError(
+      Object.assign(
+        new Error(
+          '429 RESOURCE_EXHAUSTED: You exceeded your current quota, GenerateRequestsPerDayPerProjectPerModel daily limit exceeded.'
+        ),
+        { status: 429 }
+      )
+    );
+    expect(googleDailyQuotaMsg.code).toBe('PROVIDER_QUOTA_EXHAUSTED');
+    expect(googleDailyQuotaMsg.retryable).toBe(false);
   });
 });

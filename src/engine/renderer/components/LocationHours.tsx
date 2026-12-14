@@ -42,22 +42,22 @@ export const LocationHours: React.FC<Props> = ({ props }) => {
           >
             <div>
               <h3 style={{ fontFamily: 'var(--hf)', fontSize: '1.25rem', color: 'var(--ink)', margin: '0 0 16px 0' }}>
-                Practice Address & Contact
+                Address & Contact
               </h3>
-              <p style={{ fontFamily: 'var(--bf)', fontSize: '1.05rem', color: 'var(--muted)', lineHeight: 1.6, margin: '0 0 20px 0' }}>
-                📍 {props.address}
+              <p style={{ fontFamily: 'var(--bf)', fontSize: '1.02rem', color: 'var(--muted)', lineHeight: 1.6, margin: '0 0 18px 0' }}>
+                {props.address}
               </p>
               {telHref && props.phone && (
                 <p style={{ margin: '0 0 10px 0' }}>
                   <a href={telHref} style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
-                    📞 {props.phone}
+                    {props.phone}
                   </a>
                 </p>
               )}
               {mailtoHref && props.email && (
                 <p style={{ margin: 0 }}>
                   <a href={mailtoHref} style={{ color: 'var(--accent)', textDecoration: 'none', fontWeight: 600 }}>
-                    ✉️ {props.email}
+                    {props.email}
                   </a>
                 </p>
               )}
@@ -95,7 +95,12 @@ export const LocationHours: React.FC<Props> = ({ props }) => {
               textAlign: 'center',
             }}
           >
-            <div style={{ fontSize: '3rem', marginBottom: 16 }}>🗺️</div>
+            <div style={{ marginBottom: 14, color: 'var(--accent)' }}>
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+            </div>
             <div style={{ fontWeight: 600, fontSize: '1.1rem', color: 'var(--ink)', marginBottom: 8 }}>
               Interactive Location Map
             </div>

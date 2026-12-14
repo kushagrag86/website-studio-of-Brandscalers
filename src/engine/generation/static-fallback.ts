@@ -107,8 +107,19 @@ function buildNavLinks(slugs: string[]): Array<{ label: string; slug: string }> 
   }));
 }
 
+function isUuid(value: string | undefined): value is string {
+  return Boolean(
+    value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  );
+}
+
 function createHeaderSection(profile: BusinessProfile, navLinks: Array<{ label: string; slug: string }>, primaryCta: SafeAction, pageSlug: string): Section {
   const logoAsset = (profile.assets || []).find((a) => a.kind === 'logo');
+  const resolvedLogoAssetId = isUuid(logoAsset?.assetId)
+    ? logoAsset!.assetId
+    : isUuid(profile.brand?.logoAssetId)
+      ? profile.brand!.logoAssetId
+      : undefined;
   const verifiedPhone = profile.contact?.phone?.trim() || undefined;
 
   return {
@@ -120,6 +131,15 @@ function createHeaderSection(profile: BusinessProfile, navLinks: Array<{ label: 
       businessName: profile.businessName.slice(0, 80),
       ...(profile.location ? { tagline: profile.location.slice(0, 120) } : {}),
       ...(logoAsset?.url ? { logoUrl: logoAsset.url } : {}),
+      ...(resolvedLogoAssetId
+        ? {
+            logoAsset: {
+              assetId: resolvedLogoAssetId,
+              role: 'logo' as const,
+              ...(logoAsset?.alt ? { alt: logoAsset.alt.slice(0, 300) } : {}),
+            },
+          }
+        : {}),
       navLinks,
       cta: primaryCta,
       ...(verifiedPhone ? { phone: verifiedPhone } : {}),
@@ -230,7 +250,16 @@ export function buildStaticFallbackWebsiteDocument(params: {
             primaryCta,
             secondaryCta,
             ...(profile.location ? { badgeText: profile.location.slice(0, 60) } : {}),
-            ...(heroPhoto ? { mediaUrl: heroPhoto.url, mediaAlt: `${profile.businessName} overview` } : {}),
+            ...(heroPhoto?.url ? { mediaUrl: heroPhoto.url, mediaAlt: heroPhoto.alt || `${profile.businessName} overview` } : {}),
+            ...(heroPhoto && isUuid(heroPhoto.assetId)
+              ? {
+                  mediaAsset: {
+                    assetId: heroPhoto.assetId,
+                    role: 'hero' as const,
+                    alt: (heroPhoto.alt || `${profile.businessName} overview`).slice(0, 300),
+                  },
+                }
+              : {}),
           },
         },
         {
@@ -262,7 +291,16 @@ export function buildStaticFallbackWebsiteDocument(params: {
             items: userPhotos.slice(0, 6).map((asset, idx) => ({
               id: asset.id || `photo-${idx + 1}`,
               title: asset.alt?.slice(0, 60) || `${profile.businessName} Photo ${idx + 1}`,
-              mediaUrl: asset.url,
+              ...(asset.url ? { mediaUrl: asset.url } : {}),
+              ...(isUuid(asset.assetId)
+                ? {
+                    mediaAsset: {
+                      assetId: asset.assetId,
+                      role: 'gallery' as const,
+                      ...(asset.alt ? { alt: asset.alt.slice(0, 300) } : {}),
+                    },
+                  }
+                : {}),
               aspectRatio: '4/3' as const,
             })),
           },

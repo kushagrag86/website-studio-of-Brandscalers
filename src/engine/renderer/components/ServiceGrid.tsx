@@ -1,5 +1,6 @@
 import React from 'react';
 import { ServiceGridProps, SafeAction } from '../../schemas/website-document';
+import { resolveRendererMediaSrc } from '../asset-utils';
 
 interface Props {
   props: ServiceGridProps;
@@ -37,57 +38,79 @@ export const ServiceGrid: React.FC<Props> = ({ props, onNavigate, onAction }) =>
 
         {/* Tiles */}
         <div style={{ display: 'grid', gridTemplateColumns: gridColumnsStyle, gap: 24 }}>
-          {props.services.map((item) => (
-            <div
-              key={item.id}
-              className="card svcgrid-card"
-              style={{
-                background: 'var(--surface)',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--r)',
-                padding: '32px 28px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
-                  {item.icon ? (
-                    <span style={{ fontSize: '1.75rem' }}>{item.icon}</span>
-                  ) : (
-                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--accent)', display: 'inline-block', marginTop: 8 }} />
+          {props.services.map((item, idx) => {
+            const cardImgSrc = resolveRendererMediaSrc(item.mediaUrl, item.mediaAsset, 'web');
+            return (
+              <div
+                key={item.id}
+                className="card svcgrid-card"
+                style={{
+                  background: 'var(--surface)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 'var(--r)',
+                  padding: '28px 26px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+                }}
+              >
+                <div>
+                  {cardImgSrc && (
+                    <div style={{ margin: '-28px -26px 20px -26px', overflow: 'hidden', borderBottom: '1px solid var(--line)', borderTopLeftRadius: 'var(--r)', borderTopRightRadius: 'var(--r)' }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={cardImgSrc}
+                        alt={item.mediaAsset?.alt || item.title}
+                        style={{
+                          width: '100%',
+                          height: 'auto',
+                          display: 'block',
+                          aspectRatio: '16/10',
+                          objectFit: 'cover',
+                          objectPosition: item.mediaAsset?.objectPosition || 'center',
+                        }}
+                      />
+                    </div>
                   )}
-                  {item.badge && (
-                    <span style={{ fontSize: '0.75rem', fontWeight: 600, padding: '4px 10px', borderRadius: 999, background: 'var(--bg)', color: 'var(--accent)', border: '1px solid var(--line)' }}>
-                      {item.badge}
-                    </span>
-                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, gap: 10 }}>
+                    {item.icon ? (
+                      <span style={{ fontSize: '1.5rem' }}>{item.icon}</span>
+                    ) : (
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.08em', color: 'var(--accent)', fontFamily: 'var(--bf)' }}>
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
+                    )}
+                    {item.badge && (
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: 'var(--bg)', color: 'var(--accent)', border: '1px solid var(--line)', whiteSpace: 'nowrap' }}>
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
+                  <h3 style={{ fontFamily: 'var(--hf)', fontSize: '1.22rem', fontWeight: 600, color: 'var(--ink)', margin: '0 0 10px 0', lineHeight: 1.3 }}>
+                    {item.title}
+                  </h3>
+                  <p style={{ fontFamily: 'var(--bf)', fontSize: '0.95rem', color: 'var(--muted)', lineHeight: 1.55, margin: 0 }}>
+                    {item.description}
+                  </p>
                 </div>
-                <h3 style={{ fontFamily: 'var(--hf)', fontSize: '1.25rem', fontWeight: 600, color: 'var(--ink)', margin: '0 0 10px 0' }}>
-                  {item.title}
-                </h3>
-                <p style={{ fontFamily: 'var(--bf)', fontSize: '0.95rem', color: 'var(--muted)', lineHeight: 1.55, margin: 0 }}>
-                  {item.description}
-                </p>
-              </div>
 
-              {item.action && (
-                <div style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--line)' }}>
-                  <button
-                    onClick={() => {
-                      if (item.action?.type === 'internal-link') onNavigate(item.action.target);
-                      else if (onAction && item.action) onAction(item.action);
-                    }}
-                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    {item.action.label} →
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
+                {item.action && (
+                  <div style={{ marginTop: 20, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+                    <button
+                      onClick={() => {
+                        if (item.action?.type === 'internal-link') onNavigate(item.action.target);
+                        else if (onAction && item.action) onAction(item.action);
+                      }}
+                      style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontWeight: 600, fontSize: '0.9rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                      {item.action.label} →
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>

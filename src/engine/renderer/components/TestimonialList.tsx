@@ -1,5 +1,6 @@
 import React from 'react';
 import { TestimonialListProps } from '../../schemas/website-document';
+import { resolveRendererMediaSrc } from '../asset-utils';
 
 interface Props {
   props: TestimonialListProps;
@@ -55,16 +56,36 @@ export const TestimonialList: React.FC<Props> = ({ props }) => {
                 </blockquote>
               </div>
 
-              <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--ink)' }}>
-                    {t.author}
-                  </div>
-                  {t.roleOrContext && (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginTop: 2 }}>
-                      {t.roleOrContext}
+              <div style={{ marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  {(() => {
+                    const avatarSrc = resolveRendererMediaSrc(undefined, t.avatarAsset, 'thumb');
+                    return avatarSrc ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={avatarSrc}
+                        alt={t.avatarAsset?.alt || t.author}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: '50%',
+                          objectFit: 'cover',
+                          objectPosition: t.avatarAsset?.objectPosition || 'center',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : null;
+                  })()}
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--ink)' }}>
+                      {t.author}
                     </div>
-                  )}
+                    {t.roleOrContext && (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--muted)', marginTop: 2 }}>
+                        {t.roleOrContext}
+                      </div>
+                    )}
+                  </div>
                 </div>
                 {t.verified && (
                   <span style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 600, background: 'var(--surface)', padding: '2px 8px', borderRadius: 4 }}>

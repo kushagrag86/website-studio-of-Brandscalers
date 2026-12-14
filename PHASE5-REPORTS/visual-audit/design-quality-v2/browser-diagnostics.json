@@ -1,0 +1,162 @@
+{
+  "capturedAt": "2026-12-14T19:21:00.631Z",
+  "diagnostics": [
+    {
+      "key": "restaurant",
+      "projectId": "6f2f3243-a612-4295-8001-971680e5d24b",
+      "desktopMetrics": {
+        "frameWidth": 1440,
+        "frameClientHeight": 3767,
+        "frameScrollWidth": 1440,
+        "frameScrollHeight": 3767,
+        "horizontalOverflow": false,
+        "sectionCount": 7,
+        "imgCount": 0,
+        "brokenImgCount": 0,
+        "navLinkCount": 5,
+        "navWrapped": false,
+        "renderedHeadline": "Welcome to Saffron & Crumb Hearth Kitchen"
+      },
+      "mobileMetrics": {
+        "frameWidth": 390,
+        "frameClientHeight": 6076,
+        "frameScrollWidth": 390,
+        "frameScrollHeight": 6076,
+        "horizontalOverflow": false,
+        "mobileToggleVisible": true
+      },
+      "navResults": [
+        {
+          "label": "Home",
+          "h1": "Welcome to Saffron & Crumb Hearth Kitchen",
+          "secCount": 7
+        },
+        {
+          "label": "Menu",
+          "h1": "Explore Our Artisan Menu",
+          "secCount": 5
+        },
+        {
+          "label": "Services",
+          "h1": "Our Dining Experiences and Morning Bakery Offerings",
+          "secCount": 5
+        },
+        {
+          "label": "About",
+          "h1": "Our Artisan Hearth & Kitchen Story",
+          "secCount": 5
+        },
+        {
+          "label": "Contact",
+          "h1": "Contact & Visit Saffron & Crumb",
+          "secCount": 5
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "key": "clinic",
+      "projectId": "c8c97ac2-f54d-4c9b-9ede-248b8443e84b",
+      "desktopMetrics": {
+        "frameWidth": 1440,
+        "frameClientHeight": 3311,
+        "frameScrollWidth": 1440,
+        "frameScrollHeight": 3311,
+        "horizontalOverflow": false,
+        "sectionCount": 7,
+        "imgCount": 0,
+        "brokenImgCount": 0,
+        "navLinkCount": 4,
+        "navWrapped": false,
+        "renderedHeadline": "Expert Musculoskeletal Care & Recovery in Seattle"
+      },
+      "mobileMetrics": {
+        "frameWidth": 390,
+        "frameClientHeight": 5727,
+        "frameScrollWidth": 390,
+        "frameScrollHeight": 5727,
+        "horizontalOverflow": false,
+        "mobileToggleVisible": true
+      },
+      "navResults": [
+        {
+          "label": "Home",
+          "h1": "Expert Musculoskeletal Care & Recovery in Seattle",
+          "secCount": 7
+        },
+        {
+          "label": "About",
+          "h1": "Dedicated One-on-One Recovery in Seattle",
+          "secCount": 5
+        },
+        {
+          "label": "Services",
+          "h1": "Advanced Orthopedic Rehabilitation and Physical Therapy",
+          "secCount": 6
+        },
+        {
+          "label": "Contact",
+          "h1": "Contact Harborview Orthopedic & Physio Clinic",
+          "secCount": 5
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "key": "ecommerce",
+      "projectId": "c5fc8ea5-eff0-43fa-ad44-68df9770fafe",
+      "desktopMetrics": {
+        "frameWidth": 1440,
+        "frameClientHeight": 2652,
+        "frameScrollWidth": 1440,
+        "frameScrollHeight": 2652,
+        "horizontalOverflow": false,
+        "sectionCount": 6,
+        "imgCount": 0,
+        "brokenImgCount": 0,
+        "navLinkCount": 5,
+        "navWrapped": false,
+        "renderedHeadline": "Weatherproof Packs & Modular Travel Gear"
+      },
+      "mobileMetrics": {
+        "frameWidth": 390,
+        "frameClientHeight": 4575,
+        "frameScrollWidth": 390,
+        "frameScrollHeight": 4575,
+        "horizontalOverflow": false,
+        "mobileToggleVisible": true
+      },
+      "navResults": [
+        {
+          "label": "Home",
+          "h1": "Weatherproof Packs & Modular Travel Gear",
+          "secCount": 6
+        },
+        {
+          "label": "Products",
+          "h1": "Engineered for Every Element",
+          "secCount": 6
+        },
+        {
+          "label": "Services",
+          "h1": "Custom Solutions, Warranty & Care",
+          "secCount": 6
+        },
+        {
+          "label": "About",
+          "h1": "Engineered for Rugged Durability",
+          "secCount": 5
+        },
+        {
+          "label": "Contact",
+          "h1": "Contact Kestrel Outdoor Carry Co.",
+          "secCount": 4
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    }
+  ]
+}

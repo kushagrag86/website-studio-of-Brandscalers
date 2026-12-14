@@ -1,6 +1,13 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { BusinessProfileSchema } from '@/engine/schemas/business-profile';
+import {
+  BusinessProfileSchema,
+  extractAssetIdsFromBusinessProfile,
+} from '@/engine/schemas/business-profile';
+import {
+  extractAssetIdsFromWebsiteDocument,
+} from '@/engine/schemas/website-document';
+import { getAssetRepository } from '@/lib/assets';
 import { authenticateRequest, createRequestCookieContext } from '@/lib/auth';
 import { apiError, apiSuccess, HttpRequestError, parseBoundedJson } from '@/lib/http';
 import { getWorkspaceRepository } from '@/lib/persistence';
@@ -65,6 +72,23 @@ export async function PATCH(
 
     const body = await parseBoundedJson(req, UpdateProjectProfileRequestSchema);
     const repo = await getWorkspaceRepository(cookieContext.target);
+    const assetIds = extractAssetIdsFromBusinessProfile(body.businessProfile);
+    if (assetIds.length > 0) {
+      const existingDetail = await repo.getProjectDetail(user.id, parsedId.data);
+      if (!existingDetail) {
+        throw new HttpRequestError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
+      }
+      const allowedArchivedIds = new Set<string>([
+        ...extractAssetIdsFromBusinessProfile(existingDetail.project.businessProfile),
+        ...(existingDetail.activeRevision
+          ? extractAssetIdsFromWebsiteDocument(existingDetail.activeRevision.document)
+          : []),
+      ]);
+      const assetRepo = await getAssetRepository(cookieContext.target);
+      await assetRepo.verifyAssetsOwnedAndReady(user.id, assetIds, {
+        allowedArchivedIds,
+      });
+    }
     const project = await repo.updateProjectProfile({
       userId: user.id,
       projectId: parsedId.data,

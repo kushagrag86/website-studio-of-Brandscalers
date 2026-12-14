@@ -1,0 +1,36 @@
+{
+  "phase": "P5.1-P5.4-schema-remediation-and-fresh-visual-audit",
+  "generatedAt": "2026-12-14",
+  "technicalPhase5Verdict": "CONDITIONAL PASS",
+  "visualQualityVerdict": "FAIL",
+  "resolvedCodeFindings": [
+    "FINDING-P5-01 (B2 quota release on QUOTA_EXCEEDED P0001 fixed + tested)",
+    "FINDING-P5-02 (B1 archived carry-forward vs newly introduced/purged + pre-Gemini edit check fixed + tested across 8 cases)",
+    "FINDING-P5-03 (B3 pre-query UUID validation fixed + tested)",
+    "FINDING-P5-04 (B4 lock ordering/reserved_bytes forward migration, checked replay flag, modal filter reset & draft replacement warning fixed + browser-verified)",
+    "GEN-BLOCKER-002 (Stage 1-4, Repair & Edit JSON schema contracts + @google/genai responseSchema + RPM 429 vs hard quota classification fixed + verified on 3/3 live AI builds)"
+  ],
+  "openIssues": [
+    {
+      "id": "GEN-BLOCKER-001",
+      "severity": "critical_blocker",
+      "area": "src/engine/generation/model-routing.ts / Google Gemini API (gemini-3.8-flash)",
+      "reason": "Default production model gemini-3.8-flash for Stages 1-2 timed out at ~43.8s (504 DEADLINE_EXCEEDED / 503 UNAVAILABLE) in prior un-overridden live test runs; production defaults remain untouched pending owner approval.",
+      "nextAction": "Confirm gemini-3.8-flash upstream availability or formally authorize routing Stages 1-2 to another verified model via owner sign-off."
+    },
+    {
+      "id": "VIS-QUALITY-001",
+      "severity": "major_product_quality",
+      "area": "PHASE5-REPORTS/P5-VISUAL-ISSUES.json (VIS-MEDIA-001, VIS-BRAND-001, VIS-LAYOUT-001, VIS-NAV-001, VIS-TPL-001, VIS-PREVIEW-001)",
+      "reason": "Fresh 21-screenshot visual audit revealed literal '[Featured Business Image]' / '[Feature Image]' wireframe placeholders, 'Vertical Slice' engineering watermark text in footer, '🔒' prefix in CTA notes, header phone/CTA zero-gap collision, shrunk mobile primary CTA button, per-page navLinks drift, and template-like identical Home layouts across Restaurant and Ecommerce.",
+      "nextAction": "Authorize targeted Phase 5.5 renderer/prompt visual remediation to fix the six confirmed issues documented in P5-VISUAL-ISSUES.json."
+    },
+    {
+      "id": "VERIFY-BLOCKED-002",
+      "severity": "verification_blocked",
+      "area": "supabase/migrations/202612140001_phase5_remediation.sql & tests/integration/supabase.local.spec.ts",
+      "reason": "Docker Desktop Engine unavailable on host, preventing live Supabase migration application and supabase.local.spec.ts re-execution against 202612140001.",
+      "nextAction": "Start Docker Desktop, run npx supabase start; npx supabase migration up --local, and execute RUN_LOCAL_SUPABASE_TESTS=true npx vitest run tests/integration/supabase.local.spec.ts."
+    }
+  ]
+}

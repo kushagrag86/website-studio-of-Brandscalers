@@ -115,6 +115,32 @@ export const ServerEnvSchema = z
     TRUSTED_PROXY_IP_HEADER: z
       .enum(['x-vercel-forwarded-for', 'cf-connecting-ip', 'x-real-ip'])
       .optional(),
+
+    // Phase 5 Asset Storage & Validation Limits (configurable server-side defaults)
+    ASSET_MAX_FILE_BYTES: z.preprocess((val) => {
+      const normalized = normalizeOptionalString(val);
+      return normalized === undefined ? 5 * 1024 * 1024 : Number(normalized);
+    }, z.number().int().positive().max(10 * 1024 * 1024).default(5 * 1024 * 1024)),
+    ASSET_CUSTOMER_QUOTA_BYTES: z.preprocess((val) => {
+      const normalized = normalizeOptionalString(val);
+      return normalized === undefined ? 100 * 1024 * 1024 : Number(normalized);
+    }, z.number().int().positive().max(500 * 1024 * 1024).default(100 * 1024 * 1024)),
+    ASSET_MAX_DIMENSION_PX: z.preprocess((val) => {
+      const normalized = normalizeOptionalString(val);
+      return normalized === undefined ? 8000 : Number(normalized);
+    }, z.number().int().min(256).max(16000).default(8000)),
+    ASSET_UPLOAD_RATE_LIMIT: z.preprocess((val) => {
+      const normalized = normalizeOptionalString(val);
+      return normalized === undefined ? 20 : Number(normalized);
+    }, z.number().int().positive().max(1000).default(20)),
+    ASSET_UPLOAD_WINDOW_SECONDS: z.preprocess((val) => {
+      const normalized = normalizeOptionalString(val);
+      return normalized === undefined ? 900 : Number(normalized);
+    }, z.number().int().positive().max(86400).default(900)),
+    ASSET_SIGNED_URL_TTL_SECONDS: z.preprocess((val) => {
+      const normalized = normalizeOptionalString(val);
+      return normalized === undefined ? 600 : Number(normalized);
+    }, z.number().int().min(60).max(3600).default(600)),
   })
   .superRefine((env, ctx) => {
     const hasAnySupabaseVar = Boolean(

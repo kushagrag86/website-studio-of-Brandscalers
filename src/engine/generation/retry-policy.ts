@@ -1,4 +1,8 @@
-import { GoogleGenAI, ThinkingLevel as GenAiThinkingLevel } from '@google/genai';
+import {
+  GoogleGenAI,
+  ThinkingLevel as GenAiThinkingLevel,
+  type Schema as GenAiSchema,
+} from '@google/genai';
 import { getServerEnv } from '../../lib/env';
 import type { UsageSource } from '../../lib/accounting/types';
 
@@ -84,6 +88,7 @@ export interface GeminiStageRequest {
   thinkingLevel: ThinkingLevel;
   systemInstruction: string;
   prompt: string;
+  responseSchema?: GenAiSchema;
   temperature?: number;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -295,14 +300,14 @@ export function classifyGeminiProviderError(err: unknown): Phase3PipelineError {
   }
 
   if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
-    const looksQuotaExhausted =
-      lower.includes('quota exceeded') ||
-      lower.includes('exceeded your current quota') ||
+    const hasHardQuotaIndicator =
       lower.includes('daily limit') ||
       lower.includes('limit: 0') ||
-      lower.includes('billing');
+      lower.includes('billing') ||
+      /perday|requestsperday|tokensperday|requests?\s+per\s+day|"quotavalue"\s*:\s*"0"/i.test(rawMsg) ||
+      (retryAfterMs !== null && retryAfterMs > 180_000);
 
-    if (looksQuotaExhausted) {
+    if (hasHardQuotaIndicator) {
       return new Phase3PipelineError({
         code: 'PROVIDER_QUOTA_EXHAUSTED',
         httpStatus: 503,
@@ -320,7 +325,7 @@ export function classifyGeminiProviderError(err: unknown): Phase3PipelineError {
       publicMessage: 'AI generation is temporarily busy. Please try again shortly.',
       internalDetail: `Provider temporary rate limit: ${rawMsg}`,
       providerStatusCode: 429,
-      retryAfterMs,
+      retryAfterMs: retryAfterMs ?? 5_000,
     });
   }
 
@@ -426,6 +431,7 @@ class LiveSdkGeminiTransport implements GeminiStageTransport {
         config: {
           systemInstruction: request.systemInstruction,
           responseMimeType: 'application/json',
+          ...(request.responseSchema ? { responseSchema: request.responseSchema } : {}),
           temperature: request.temperature ?? 0.25,
           thinkingConfig: {
             thinkingLevel: toGenAiThinkingLevel(thinkingLevel),
@@ -503,6 +509,7 @@ export async function executeStageWithRetry<T>(params: {
   thinkingLevel: ThinkingLevel;
   systemInstruction: string;
   prompt: string;
+  responseSchema?: GenAiSchema;
   parseAndValidate: (rawJson: unknown, rawText: string) => T;
   policy?: Partial<RetryPolicyConfig>;
   transport?: GeminiStageTransport;
@@ -546,6 +553,7 @@ export async function executeStageWithRetry<T>(params: {
         thinkingLevel: params.thinkingLevel,
         systemInstruction: params.systemInstruction,
         prompt: params.prompt,
+        ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
         temperature: params.temperature,
         timeoutMs: attemptTimeoutMs,
       });

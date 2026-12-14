@@ -1,0 +1,162 @@
+{
+  "capturedAt": "2026-12-14T18:20:05.889Z",
+  "diagnostics": [
+    {
+      "key": "restaurant",
+      "projectId": "c2e77dbf-95d0-4ca9-b235-08bfce60a74f",
+      "desktopMetrics": {
+        "frameWidth": 1280,
+        "frameClientHeight": 926,
+        "frameScrollWidth": 1280,
+        "frameScrollHeight": 2356,
+        "horizontalOverflow": false,
+        "sectionCount": 5,
+        "imgCount": 0,
+        "brokenImgCount": 0,
+        "navLinkCount": 5,
+        "navWrapped": false,
+        "renderedHeadline": "Welcome to Saffron & Crumb Hearth Kitchen"
+      },
+      "mobileMetrics": {
+        "frameWidth": 390,
+        "frameClientHeight": 800,
+        "frameScrollWidth": 390,
+        "frameScrollHeight": 3411,
+        "horizontalOverflow": false,
+        "mobileToggleVisible": true
+      },
+      "navResults": [
+        {
+          "label": "Home",
+          "h1": "Welcome to Saffron & Crumb Hearth Kitchen",
+          "secCount": 5
+        },
+        {
+          "label": "About",
+          "h1": "Share the story of slow food craft and courtyard dining",
+          "secCount": 4
+        },
+        {
+          "label": "Services",
+          "h1": "Dining & Bakery Experiences",
+          "secCount": 4
+        },
+        {
+          "label": "Hearth Menu",
+          "h1": "Wood-Fired Sourdough Flatbreads & Coastal Plates",
+          "secCount": 4
+        },
+        {
+          "label": "Contact & Location",
+          "h1": "Contact Saffron & Crumb Hearth Kitchen",
+          "secCount": 5
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "key": "clinic",
+      "projectId": "854e0675-3903-4c6a-8b1e-9a0518953876",
+      "desktopMetrics": {
+        "frameWidth": 1280,
+        "frameClientHeight": 926,
+        "frameScrollWidth": 1280,
+        "frameScrollHeight": 2757,
+        "horizontalOverflow": false,
+        "sectionCount": 6,
+        "imgCount": 0,
+        "brokenImgCount": 0,
+        "navLinkCount": 4,
+        "navWrapped": false,
+        "renderedHeadline": "Expert One-on-One Physical Therapy & Injury Recovery"
+      },
+      "mobileMetrics": {
+        "frameWidth": 390,
+        "frameClientHeight": 800,
+        "frameScrollWidth": 390,
+        "frameScrollHeight": 4887,
+        "horizontalOverflow": false,
+        "mobileToggleVisible": true
+      },
+      "navResults": [
+        {
+          "label": "Home",
+          "h1": "Expert One-on-One Physical Therapy & Injury Recovery",
+          "secCount": 6
+        },
+        {
+          "label": "About",
+          "h1": "Dedicated to Patient-Centered Recovery and Rehabilitation",
+          "secCount": 5
+        },
+        {
+          "label": "Services",
+          "h1": "Our Clinical Services",
+          "secCount": 6
+        },
+        {
+          "label": "Contact & Location",
+          "h1": "Get in Touch With Our Clinic",
+          "secCount": 5
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    },
+    {
+      "key": "ecommerce",
+      "projectId": "a9eeea89-331a-447d-9ff7-3fb1b7accdad",
+      "desktopMetrics": {
+        "frameWidth": 1280,
+        "frameClientHeight": 926,
+        "frameScrollWidth": 1280,
+        "frameScrollHeight": 2081,
+        "horizontalOverflow": false,
+        "sectionCount": 5,
+        "imgCount": 0,
+        "brokenImgCount": 0,
+        "navLinkCount": 5,
+        "navWrapped": false,
+        "renderedHeadline": "Kestrel 24L Seam-Sealed Rolltop Pack"
+      },
+      "mobileMetrics": {
+        "frameWidth": 390,
+        "frameClientHeight": 800,
+        "frameScrollWidth": 390,
+        "frameScrollHeight": 3174,
+        "horizontalOverflow": false,
+        "mobileToggleVisible": true
+      },
+      "navResults": [
+        {
+          "label": "Home",
+          "h1": "Kestrel 24L Seam-Sealed Rolltop Pack",
+          "secCount": 5
+        },
+        {
+          "label": "About",
+          "h1": "About Our Craft & Workshop in Denver",
+          "secCount": 5
+        },
+        {
+          "label": "Services",
+          "h1": "Warranty, Care & Custom Packing Consultations",
+          "secCount": 6
+        },
+        {
+          "label": "Products",
+          "h1": "Weatherproof Packs & Modular Travel Gear",
+          "secCount": 5
+        },
+        {
+          "label": "Products",
+          "h1": "Weatherproof Packs & Modular Travel Gear",
+          "secCount": 5
+        }
+      ],
+      "consoleErrors": [],
+      "failedRequests": []
+    }
+  ]
+}

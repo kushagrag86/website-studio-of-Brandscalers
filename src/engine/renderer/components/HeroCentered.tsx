@@ -34,7 +34,7 @@ export const HeroCentered: React.FC<Props> = ({ props, onNavigate, onAction }) =
             {props.eyebrow}
           </div>
         )}
-        <h1 style={{ fontFamily: 'var(--hf)', fontWeight: 'var(--hw)', fontSize: 'clamp(2.2rem, 5.5vw, 3.8rem)', lineHeight: 1.15, color: 'var(--ink)', margin: 0 }}>
+        <h1 style={{ fontFamily: 'var(--hf)', fontWeight: 'var(--hw)', fontSize: 'clamp(1.8rem, min(5.5vw, 5.5cqw), 3.45rem)', lineHeight: 1.15, color: 'var(--ink)', margin: 0, overflowWrap: 'break-word', maxWidth: '100%' }}>
           {props.title}
         </h1>
         <p style={{ fontFamily: 'var(--bf)', fontSize: '1.2rem', lineHeight: 1.6, color: 'var(--muted)', maxWidth: 680, margin: 0 }}>
@@ -42,19 +42,21 @@ export const HeroCentered: React.FC<Props> = ({ props, onNavigate, onAction }) =
         </p>
 
         {/* Action Buttons */}
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'center', marginTop: 8 }}>
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'center', marginTop: 8 }}>
           <button
             onClick={() => handleAction(props.primaryCta)}
             className="btn btn-primary"
             style={{
               background: 'var(--accent)',
               color: 'var(--accent-ink)',
-              border: 'none',
+              border: '1px solid var(--accent)',
               borderRadius: 'var(--r-sm)',
-              padding: '14px 32px',
-              fontSize: '1rem',
+              padding: '13px 28px',
+              minHeight: 46,
+              fontSize: '0.98rem',
               fontWeight: 600,
               cursor: 'pointer',
+              margin: 0,
             }}
           >
             {props.primaryCta.label}
@@ -68,10 +70,12 @@ export const HeroCentered: React.FC<Props> = ({ props, onNavigate, onAction }) =
                 color: 'var(--ink)',
                 border: '1px solid var(--line)',
                 borderRadius: 'var(--r-sm)',
-                padding: '14px 28px',
-                fontSize: '1rem',
+                padding: '13px 26px',
+                minHeight: 46,
+                fontSize: '0.98rem',
                 fontWeight: 500,
                 cursor: 'pointer',
+                margin: 0,
               }}
             >
               {props.secondaryCta.label}

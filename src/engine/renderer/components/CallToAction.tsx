@@ -24,7 +24,7 @@ export const CallToAction: React.FC<Props> = ({ props, onNavigate, onAction }) =
             {props.eyebrow}
           </div>
         )}
-        <h2 style={{ fontFamily: 'var(--hf)', fontWeight: 'var(--hw)', fontSize: 'clamp(2rem, 4.5vw, 3rem)', color: 'var(--ink)', margin: 0, lineHeight: 1.2 }}>
+        <h2 style={{ fontFamily: 'var(--hf)', fontWeight: 'var(--hw)', fontSize: 'clamp(1.65rem, min(4.5vw, 4.8cqw), 2.85rem)', color: 'var(--ink)', margin: 0, lineHeight: 1.2, overflowWrap: 'break-word', maxWidth: '100%' }}>
           {props.title}
         </h2>
         <p style={{ fontFamily: 'var(--bf)', fontSize: '1.15rem', color: 'var(--muted)', maxWidth: 640, margin: 0, lineHeight: 1.6 }}>
@@ -32,19 +32,21 @@ export const CallToAction: React.FC<Props> = ({ props, onNavigate, onAction }) =
         </p>
 
         {/* Action Buttons */}
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', justifyContent: 'center', marginTop: 12 }}>
+        <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'center', marginTop: 12 }}>
           <button
             onClick={() => handleAction(props.primaryCta)}
             className="btn btn-primary"
             style={{
               background: 'var(--accent)',
               color: 'var(--accent-ink)',
-              border: 'none',
+              border: '1px solid var(--accent)',
               borderRadius: 'var(--r-sm)',
-              padding: '14px 32px',
-              fontSize: '1rem',
+              padding: '13px 28px',
+              minHeight: 46,
+              fontSize: '0.98rem',
               fontWeight: 600,
               cursor: 'pointer',
+              margin: 0,
             }}
           >
             {props.primaryCta.label}
@@ -58,10 +60,12 @@ export const CallToAction: React.FC<Props> = ({ props, onNavigate, onAction }) =
                 color: 'var(--ink)',
                 border: '1px solid var(--line)',
                 borderRadius: 'var(--r-sm)',
-                padding: '14px 28px',
-                fontSize: '1rem',
+                padding: '13px 26px',
+                minHeight: 46,
+                fontSize: '0.98rem',
                 fontWeight: 500,
                 cursor: 'pointer',
+                margin: 0,
               }}
             >
               {props.secondaryCta.label}
@@ -70,8 +74,8 @@ export const CallToAction: React.FC<Props> = ({ props, onNavigate, onAction }) =
         </div>
 
         {props.reassuranceNote && (
-          <div style={{ fontSize: '0.85rem', color: 'var(--muted)', marginTop: 8 }}>
-            🔒 {props.reassuranceNote}
+          <div style={{ fontSize: '0.88rem', color: 'var(--muted)', marginTop: 6 }}>
+            {props.reassuranceNote}
           </div>
         )}
       </div>

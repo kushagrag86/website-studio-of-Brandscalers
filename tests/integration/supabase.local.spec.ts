@@ -965,5 +965,158 @@ describe.skipIf(!RUN_LIVE_LOCAL_SUPABASE)(
       expect(reloaded?.project.businessProfile?.businessName).toBe('Cedar Craft Roasters');
       expect(reloaded?.revisions).toHaveLength(0);
     });
+
+    it('Phase 5 Live Storage & Postgres RLS: signed upload -> sharp web/thumb variants -> cross-user block -> archive/delete retention', async () => {
+      const sharpMod = await import('sharp');
+      const { SupabaseAssetStore } = await import('../../src/lib/assets/supabase-asset-store');
+      const { SupabaseWorkspaceStore } = await import('../../src/lib/persistence/supabase-store');
+
+      const assetStoreA = new SupabaseAssetStore(userAClient, () => adminClient);
+      const assetStoreB = new SupabaseAssetStore(userBClient, () => adminClient);
+      const workspaceStoreA = new SupabaseWorkspaceStore(userAClient);
+
+      const projA = await workspaceStoreA.createProject({
+        userId: userAId,
+        name: `Phase5 Live Asset Project ${runId}`,
+      });
+
+      const samplePng = await sharpMod
+        .default({
+          create: {
+            width: 320,
+            height: 240,
+            channels: 4,
+            background: { r: 14, g: 165, b: 233, alpha: 1 },
+          },
+        })
+        .png()
+        .toBuffer();
+
+      // 1. User A reserves upload (100 MB Postgres quota ledger + signed Storage upload URL)
+      const reserved1 = await assetStoreA.reserveUpload({
+        ownerId: userAId,
+        projectId: projA.id,
+        originalFilename: 'live-logo.png',
+        mimeType: 'image/png',
+        fileSizeBytes: samplePng.length,
+        assetCategory: 'logo',
+      });
+
+      expect(reserved1.quota.reservedBytes).toBe(samplePng.length);
+
+      // 2. Direct signed PUT upload via FormData (matching browser XHR upload format) to local Supabase Storage!
+      const formData = new FormData();
+      formData.append('cacheControl', '3600');
+      formData.append('', new Blob([new Uint8Array(samplePng)], { type: 'image/png' }), 'live-logo.png');
+      const putRes = await fetch(reserved1.signedUploadUrl, {
+        method: 'PUT',
+        headers: { 'x-upsert': 'false' },
+        body: formData,
+      });
+      expect(putRes.ok).toBe(true);
+
+      // 3. Finalize on server -> downloads original, verifies PNG magic bytes, generates web + thumb WebP, updates Postgres quota
+      const finalized1 = await assetStoreA.finalizeUpload(userAId, reserved1.asset.id);
+      expect(finalized1.asset.processingStatus).toBe('ready');
+      expect(finalized1.asset.width).toBe(320);
+      expect(finalized1.asset.height).toBe(240);
+      expect(finalized1.quota.reservedBytes).toBe(0);
+      expect(finalized1.quota.usedBytes).toBe(finalized1.asset.totalStoredBytes);
+
+      // 4. Cross-tenant RLS & Storage isolation:
+      // User B CANNOT select User A's customer_assets row directly
+      const bRowCheck = await userBClient
+        .from('customer_assets')
+        .select('*')
+        .eq('id', finalized1.asset.id);
+      expect(bRowCheck.error).toBeNull();
+      expect(bRowCheck.data).toEqual([]);
+
+      // User B CANNOT read or create signed URL on User A's storage object
+      const bStorageDownload = await userBClient.storage
+        .from('customer-assets')
+        .download(finalized1.asset.storagePath);
+      expect(bStorageDownload.error).not.toBeNull();
+
+      // Anon CANNOT read customer_assets or storage.objects
+      const anonRowCheck = await anonClient
+        .from('customer_assets')
+        .select('*')
+        .eq('id', finalized1.asset.id);
+      expect(anonRowCheck.data ?? []).toEqual([]);
+
+      // User A CANNOT call SECURITY DEFINER reserve_customer_asset_upload directly with authenticated JWT
+      const directRpcAttempt = await userAClient.rpc('reserve_customer_asset_upload', {
+        p_owner_id: userAId,
+        p_asset_id: crypto.randomUUID(),
+        p_project_id: null,
+        p_original_filename: 'bypass.png',
+        p_display_name: 'Bypass',
+        p_mime_type: 'image/png',
+        p_file_size_bytes: 100,
+        p_asset_category: 'photo',
+      });
+      expect(directRpcAttempt.error).not.toBeNull();
+
+      // User B store wrapper rejects reading or deleting User A's asset with 404
+      expect(await assetStoreB.getAssetById(userBId, finalized1.asset.id)).toBeNull();
+      await expect(assetStoreB.deleteOrArchiveAsset(userBId, finalized1.asset.id)).rejects.toMatchObject({
+        status: 404,
+      });
+
+      // 5. Reference-aware archive protection: bind assetId into a saved website revision
+      const boundDoc = structuredClone(clinicWebsite) as any;
+      boundDoc.projectId = projA.id;
+      boundDoc.pages[0].sections[0].props.logoAsset = {
+        assetId: finalized1.asset.id,
+        role: 'logo',
+        alt: 'Live clinic logo',
+      };
+      await workspaceStoreA.createRevision({
+        userId: userAId,
+        projectId: projA.id,
+        document: boundDoc,
+        changeSource: 'manual_edit',
+      });
+
+      // Deleting referenced asset archives DB row + keeps storage files intact!
+      const archiveOutcome = await assetStoreA.deleteOrArchiveAsset(userAId, finalized1.asset.id);
+      expect(archiveOutcome.action).toBe('archived');
+      expect(archiveOutcome.referenced).toBe(true);
+
+      const preservedDownload = await adminClient.storage
+        .from('customer-assets')
+        .download(finalized1.asset.webStoragePath!);
+      expect(preservedDownload.error).toBeNull();
+
+      // 6. Second unreferenced asset -> full delete removes storage files + decrements used_bytes!
+      const reserved2 = await assetStoreA.reserveUpload({
+        ownerId: userAId,
+        originalFilename: 'temp-unreferenced.png',
+        mimeType: 'image/png',
+        fileSizeBytes: samplePng.length,
+        assetCategory: 'photo',
+      });
+      const form2 = new FormData();
+      form2.append('cacheControl', '3600');
+      form2.append('', new Blob([new Uint8Array(samplePng)], { type: 'image/png' }), 'temp-unreferenced.png');
+      const put2 = await fetch(reserved2.signedUploadUrl, {
+        method: 'PUT',
+        headers: { 'x-upsert': 'false' },
+        body: form2,
+      });
+      expect(put2.ok).toBe(true);
+      const finalized2 = await assetStoreA.finalizeUpload(userAId, reserved2.asset.id);
+
+      const deleteOutcome = await assetStoreA.deleteOrArchiveAsset(userAId, finalized2.asset.id);
+      expect(deleteOutcome.action).toBe('deleted');
+      expect(deleteOutcome.referenced).toBe(false);
+      expect(deleteOutcome.quota.usedBytes).toBe(finalized1.asset.totalStoredBytes);
+
+      const purgedDownload = await adminClient.storage
+        .from('customer-assets')
+        .download(finalized2.asset.webStoragePath!);
+      expect(purgedDownload.error).not.toBeNull();
+    });
   }
 );

@@ -143,27 +143,57 @@ export type ContactInfo = z.infer<typeof ContactInfoSchema>;
 
 export const AssetSchema = z.object({
   id: z.string(),
+  assetId: z.string().uuid().optional(),
   kind: z.enum(['logo', 'photo', 'document']),
   source: z.enum(['user', 'stock', 'demo']),
-  url: z.string().min(1),
+  url: z.string().min(1).optional(),
   alt: z.string().optional(),
   attribution: z.string().optional(),
 }).superRefine((asset, ctx) => {
-  const allowDemo = asset.source === 'demo';
-  const res =
-    asset.kind === 'document'
-      ? validateDisplayWebsiteUrl(asset.url)
-      : validateImageUrl(asset.url, { allowRelativeDemoPath: allowDemo });
-
-  if (!res.valid) {
+  if (!asset.url && !asset.assetId) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['url'],
-      message: res.reason,
+      message: 'Asset must provide either a valid url or an uploaded assetId.',
     });
+    return;
+  }
+
+  if (asset.url) {
+    const allowDemo = asset.source === 'demo';
+    const res =
+      asset.kind === 'document'
+        ? validateDisplayWebsiteUrl(asset.url)
+        : validateImageUrl(asset.url, { allowRelativeDemoPath: allowDemo });
+
+    if (!res.valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['url'],
+        message: res.reason,
+      });
+    }
   }
 });
 export type Asset = z.infer<typeof AssetSchema>;
+
+export function extractAssetIdsFromBusinessProfile(
+  profile?: { brand?: { logoAssetId?: string }; assets?: Array<{ assetId?: string }> } | null
+): string[] {
+  if (!profile) {
+    return [];
+  }
+  const ids = new Set<string>();
+  if (profile.brand?.logoAssetId && profile.brand.logoAssetId.trim()) {
+    ids.add(profile.brand.logoAssetId.trim());
+  }
+  for (const item of profile.assets || []) {
+    if (item.assetId && item.assetId.trim()) {
+      ids.add(item.assetId.trim());
+    }
+  }
+  return Array.from(ids);
+}
 
 export const SocialLinksSchema = z.object({
   instagram: optionalSafeSocialUrl,
@@ -265,7 +295,7 @@ export const BusinessProfileSchema = z.object({
     colors: z.array(z.string()).optional(),
     fontPreference: z.string().optional(),
     tone: z.string().optional(),
-    logoAssetId: z.string().optional(),
+    logoAssetId: z.string().uuid('Logo asset ID must be a valid UUID.').optional(),
   }).optional(),
   assets: z.array(AssetSchema).default([]),
   businessDescription: z.string().trim().max(1200).optional(),

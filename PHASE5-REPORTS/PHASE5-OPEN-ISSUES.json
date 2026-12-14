@@ -1,0 +1,58 @@
+{
+  "phase": "phase5-assets-and-renderer",
+  "stage": "stage1-audit-and-plan",
+  "generatedAt": "2026-12-13T20:40:00+05:30",
+  "blockingDecisions": [
+    {
+      "id": "P5-DEC-01",
+      "title": "Image normalization dependency (sharp) vs zero-dependency pure-JS header decoding",
+      "description": "Confirm whether adding `sharp` is approved for EXIF GPS stripping, server-side dimension extraction, and max-dimension WebP optimization, or whether to avoid native binaries and implement pure-JS magic-byte + header dimension parsing without re-encoding."
+    },
+    {
+      "id": "P5-DEC-02",
+      "title": "Video uploads (MP4/WebM) in Phase 5 vs deferring video",
+      "description": "Vercel serverless request bodies are capped around ~4.5 MB and Supabase Free Storage quota is 1 GB total. Confirm whether Phase 5 should enable images only (JPEG/PNG/WebP/AVIF <= 5 MB via authenticated Next.js upload) and defer MP4/WebM video (which requires presigned direct-to-storage uploads + byte-range streaming), OR require video in Phase 5 now."
+    },
+    {
+      "id": "P5-DEC-03",
+      "title": "Asset access mechanism for future published sites vs private builder preview",
+      "description": "Confirm serving private builder assets via authenticated `/api/assets/[assetId]/content` (or short-lived signed URLs resolved server-side) backed by stable UUID `assetId` fields in `WebsiteDocument`, ensuring immutable revisions never break when signed tokens expire."
+    },
+    {
+      "id": "P5-DEC-04",
+      "title": "PDF document uploads in Phase 5",
+      "description": "Confirm deferring PDF uploads until downloadable brochure/menu components are introduced, keeping Phase 5.1-5.5 focused on brand logos & photography."
+    },
+    {
+      "id": "P5-DEC-05",
+      "title": "Customer account storage quota and per-file size caps",
+      "description": "Confirm recommended limits (e.g., 5 MB max per image, 200 MB total account quota initially, 2500 px max rendered dimension, rate limit 30 uploads per 15 min) against planned Supabase tier."
+    }
+  ],
+  "verifiedDefectsInCurrentCodebase": [
+    {
+      "id": "P5-AUDIT-01",
+      "severity": "P1",
+      "file": "src/engine/renderer/components/SiteHeader.tsx",
+      "description": "SiteHeaderPropsSchema supports optional logoUrl, and static-fallback.ts populates it when profile.assets has a logo, yet SiteHeader.tsx ignores props.logoUrl completely and renders only businessName text."
+    },
+    {
+      "id": "P5-AUDIT-02",
+      "severity": "P2",
+      "file": "src/engine/renderer/components/{HeroSplit,FeatureRow,GalleryGrid}.tsx",
+      "description": "Images lack width/height HTML attributes, loading='lazy' / fetchPriority='high' hints, objectPosition support, and onError broken-image fallback handling."
+    },
+    {
+      "id": "P5-AUDIT-03",
+      "severity": "P2",
+      "file": "src/engine/qa/checks.ts",
+      "description": "QaCheckResult declares 'assets' category, but runWebsiteQa() implements zero asset/alt/broken-URL checks."
+    }
+  ],
+  "unverifiedExternalRuntimeItems": [
+    {
+      "id": "P5-UNVERIFIED-01",
+      "description": "Exact active Vercel deployment plan/body-size limits and production Supabase tier storage quota were not verified from remote provider dashboards (recommendations conservatively target Vercel Hobby ~4.5 MB serverless limit and Supabase Free 1 GB storage)."
+    }
+  ]
+}

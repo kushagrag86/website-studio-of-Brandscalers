@@ -11,6 +11,9 @@ export const RATE_LIMIT_POLICIES = {
   ai_plan: { limit: 20, windowSeconds: 3600 },     // 20 plan requests per user per hour
   project_write: { limit: 60, windowSeconds: 60 }, // 60 project/revision mutations per user per min
   project_read: { limit: 120, windowSeconds: 60 }, // 120 project/credit reads per user per min
+  asset_upload: { limit: 20, windowSeconds: 900 }, // 20 upload attempts per user per 15 min
+  asset_write: { limit: 60, windowSeconds: 60 },   // 60 asset metadata mutations per user per min
+  asset_read: { limit: 120, windowSeconds: 60 },   // 120 asset library/preview reads per user per min
   auth_ip: { limit: 20, windowSeconds: 900 },      // 20 auth attempts per hashed IP per 15 min
 } as const;
 
@@ -264,8 +267,17 @@ export function enforceUserRateLimit(
   userId: string,
   policyName: RateLimitPolicyName
 ): Promise<RateLimitDecision> {
+  let customPolicy: RateLimitPolicy | undefined;
+  if (policyName === 'asset_upload') {
+    const env = getServerEnv();
+    customPolicy = {
+      limit: env.ASSET_UPLOAD_RATE_LIMIT,
+      windowSeconds: env.ASSET_UPLOAD_WINDOW_SECONDS,
+    };
+  }
   return enforceRateLimit({
     policyName,
     subjectKey: `user:${userId}`,
+    customPolicy,
   });
 }

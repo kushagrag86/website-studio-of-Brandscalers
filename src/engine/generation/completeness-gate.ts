@@ -14,6 +14,7 @@ import {
   MANDATORY_CORE_PAGES,
   ValidatedSitePlan,
 } from './schemas';
+import { findSectionContentLeakErrors } from './planning-blueprints';
 import { validatePhoneNumber } from '../../lib/url-safety';
 
 export interface CompletenessValidationInput {
@@ -171,12 +172,14 @@ export async function validateWebsiteCompleteness(
   }
 
   const actions: Array<{ path: string; action: SafeAction }> = [];
+  let baselineNavSignature: string | null = null;
+
   for (const page of doc.pages) {
     for (const section of page.sections) {
       collectActionsFromUnknown(section.props, `${page.slug}.${section.id}`, actions);
       const propsRecord = section.props as Record<string, unknown>;
       const navItems = (propsRecord.navLinks || propsRecord.links) as
-        | Array<{ slug?: string }>
+        | Array<{ label?: string; slug?: string }>
         | undefined;
       if (Array.isArray(navItems)) {
         for (const nav of navItems) {
@@ -185,6 +188,52 @@ export async function validateWebsiteCompleteness(
               `Navigation link "${nav.slug}" in ${page.slug}.${section.id} targets missing page.`
             );
           }
+        }
+      }
+
+      if (section.type === 'site-header' && Array.isArray(propsRecord.navLinks)) {
+        const sig = JSON.stringify(
+          (propsRecord.navLinks as Array<{ label?: string; slug?: string }>).map((l) => ({
+            label: l.label,
+            slug: l.slug,
+          }))
+        );
+        if (baselineNavSignature === null) {
+          baselineNavSignature = sig;
+        } else if (baselineNavSignature !== sig) {
+          blockers.push(
+            `Header navigation on page "${page.slug}" drifts in labels or order from the canonical site navigation.`
+          );
+        }
+      }
+
+      const leakErrors = findSectionContentLeakErrors(section.type, propsRecord, {
+        allowLegacyDemoNotice: Boolean(input.plan === undefined),
+      });
+      for (const leak of leakErrors) {
+        blockers.push(`${page.slug}.${section.id}: ${leak}`);
+      }
+
+      if (input.profile) {
+        const suppliedPhone = input.profile.contact?.phone?.trim();
+        const suppliedEmail = input.profile.contact?.email?.trim();
+        if (
+          typeof propsRecord.phone === 'string' &&
+          propsRecord.phone.trim().length > 0 &&
+          !suppliedPhone
+        ) {
+          blockers.push(
+            `Section "${page.slug}.${section.id}" includes phone "${propsRecord.phone}" although profile supplied no voice phone.`
+          );
+        }
+        if (
+          typeof propsRecord.email === 'string' &&
+          propsRecord.email.trim().length > 0 &&
+          !suppliedEmail
+        ) {
+          blockers.push(
+            `Section "${page.slug}.${section.id}" includes email "${propsRecord.email}" although profile supplied no email.`
+          );
         }
       }
     }
